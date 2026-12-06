@@ -1,7 +1,7 @@
 # Experiments
 
-Every experiment, kept or rejected, with its numbers. The scripts and their outputs are in
-`$GROUP_SCRATCH/chensj16/eca/runs/eca-doublet-20261205/dev/`.
+Every experiment, kept or rejected, with its numbers. The scripts and their outputs are in the project's run
+directory, `eca-doublet-20261205/dev/`.
 
 ## How things are measured
 
@@ -45,111 +45,84 @@ Wall times move with the load. CPU seconds are steadier.
 
 eca-doublet is built with gcc 14 and `-O3 -fopenmp -ffp-contract=off -fno-math-errno -march=x86-64-v3`.
 
-The PCA is eca-pca 0.0.2's (brisc's IRLBA) in every run. Every run before E11 counts the neighbours with eca-doublet's
-own kernel. eca-neighbors 0.0.2, which counts them now, gives the same counts (E11).
+The final run, the profile and E12 use eca-pca 0.1.0 and eca-neighbors 0.0.2. Every run before them used eca-pca 0.0.2
+(brisc's IRLBA), and every run before E11 counted the neighbours with eca-doublet's own kernel, which gives the same
+counts as eca-neighbors (E11).
 
 ## Results on the four libraries
 
-The final run: machine B, 4 threads (`final-54880622.out`).
+The final run: machine B, 4 threads, eca-pca 0.1.0 (`final-0.1.0-54893928.out`).
 
-|                                                       | b3k                | ln10k                  | fat14k                 | liver20k                  |
-|-------------------------------------------------------|--------------------|------------------------|------------------------|---------------------------|
-| cells, HVGs, normalised matrices, manifold            | identical          | identical              | identical              | identical                 |
-| rows whose neighbour count differs, brisc vs exact     | 48 of 8,331, max 3 | 578 of 30,471, max 39  | 792 of 43,053, max 29  | 21,405 of 60,051, max 16  |
-| threshold, today                                      | 0.256538           | 0.371308               | 0.507649               | 0.620035                  |
-| threshold, eca-doublet                                | 0.256538           | 0.363647               | 0.504915               | 0.622854                  |
-| calls, today                                          | 11                 | 11                     | 2                      | 8                         |
-| calls, eca-doublet                                    | 11                 | 11                     | 2                      | 7                         |
-| cells called by only one of the two                   | 0                  | 0                      | 0                      | 3                         |
-| 0.75-quantile of the simulated scores, today          | 0.506494           | 0.663717               | 0.311594               | 0.375912                  |
-| 0.75-quantile of the simulated scores, eca-doublet    | 0.506494           | 0.663717               | 0.311594               | 0.375912                  |
-| simulated doublets above the threshold, today         | 52.95%             | 35.93%                 | 19.87%                 | 3.99%                     |
-| simulated doublets above the threshold, eca-doublet   | 52.95%             | 35.91%                 | 19.86%                 | 3.75%                     |
-| eca-doublet at 1 and 2 threads                        | identical          | identical              | identical              | identical                 |
+|                                                     | b3k                | ln10k                 | fat14k                | liver20k                       |
+|-----------------------------------------------------|--------------------|-----------------------|-----------------------|--------------------------------|
+| cells, HVGs, normalised matrices                    | identical          | identical             | identical             | identical                      |
+| manifold                                            | identical          | identical             | identical             | 1 entry differs, by 2.2 × 10⁻¹⁶ |
+| rows whose neighbour count differs, brisc vs exact  | 49 of 8,331, max 3 | 569 of 30,471, max 40 | 791 of 43,053, max 29 | 21,101 of 60,051, max 15       |
+| threshold, today                                    | 0.256538           | 0.373862              | 0.507649              | 0.622807                       |
+| threshold, eca-doublet                              | 0.256538           | 0.361093              | 0.504915              | 0.622807                       |
+| calls, today                                        | 11                 | 11                    | 2                     | 8                              |
+| calls, eca-doublet                                  | 11                 | 11                    | 2                     | 7                              |
+| cells called by only one of the two                 | 0                  | 0                     | 0                     | 3                              |
+| 0.75-quantile of the simulated scores, today        | 0.506494           | 0.663717              | 0.311594              | 0.375912                       |
+| 0.75-quantile of the simulated scores, eca-doublet  | 0.506494           | 0.663717              | 0.311594              | 0.375912                       |
+| simulated doublets above the threshold, today       | 52.95%             | 35.93%                | 19.87%                | 3.94%                          |
+| simulated doublets above the threshold, eca-doublet | 52.95%             | 35.92%                | 19.86%                | 3.73%                          |
+| eca-doublet at 1 and 2 threads                      | identical          | identical             | identical             | identical                      |
 
-Every difference comes from the neighbours: brisc's search is approximate, eca-doublet's exact. liver20k is where
-brisc misses most: its recall is 0.970 there, against 0.999 on the other three.
+The manifold entry comes from the shift (E5): today it is OpenBLAS's dgemv, in eca-doublet a sequential sum. Every
+other difference comes from the neighbours: brisc's search is approximate, eca-doublet's exact. liver20k is where brisc
+misses most (recall 0.970 there against 0.999 on the other three, measured on eca-pca 0.0.2's manifolds).
 
-On machine A the calls are the same (11, 11, 2; 8 today and 7 in eca-doublet, 3 cells differing), and so are the
-thresholds of b3k and fat14k. ln10k's and liver20k's thresholds are not, for both paths:
+On machine A (AVX-512) the thresholds and calls of both paths are machine B's, on all four libraries. Today's manifold
+differs from eca-doublet's in one entry of ln10k and two of liver20k, by at most 1.8 × 10⁻¹², again from the shift
+(`smoke-0.1.0-A.txt`, `compare-0.1.0-A-ln10k-fat14k.txt`).
 
-| threshold         | ln10k, today | ln10k, eca-doublet | liver20k, today | liver20k, eca-doublet |
-|-------------------|--------------|--------------------|-----------------|-----------------------|
-| machine A (AVX-512) | 0.368755   | 0.361093           | 0.622807        | 0.622807              |
-| machine B (AVX2)    | 0.371308   | 0.363647           | 0.620035        | 0.622854              |
+## The PCA and the CPU
 
-The next section shows where that comes from.
-
-## The PCA depends on the CPU
-
-eca-pca runs brisc's IRLBA. brisc ships its compiled code in three builds (x86-64-v2, v3 and v4) and loads the v4 build
-when numpy reports AVX-512. numpy and OpenBLAS also pick their code by the CPU: numpy its SIMD paths, OpenBLAS its
-kernels.
-
-`xcpu_ed.py` hashes eca-doublet's intermediates and prints the threshold. It ran on machine A under three settings, and
-natively on machine B. `xcpu_run.py` makes brisc load its v3 build on machine A;
-`NPY_DISABLE_CPU_FEATURES="X86_V4 AVX512_ICL AVX512_SPR"` keeps numpy to its AVX2 paths;
-`OPENBLAS_CORETYPE=Haswell` picks OpenBLAS's AVX2 kernels.
-
-|                                             | A, native | A, brisc's v3 build | A, all three AVX2 settings | B, native |
-|---------------------------------------------|-----------|---------------------|----------------------------|-----------|
-| HVGs, normalised cells, simulated doublets  | h₁        | h₁                  | h₁                         | h₁        |
-| PCs and manifold                            | h₂        | h₃                  | h₄                         | h₄        |
-| threshold, b3k                              | 0.256538  | 0.256538            | 0.256538                   | 0.256538  |
-| threshold, ln10k                            | 0.361093  | 0.363647            | 0.363647                   | 0.363647  |
-| threshold, fat14k                           | 0.504915  | 0.504915            | 0.504915                   | 0.504915  |
-| threshold, liver20k                         | 0.622807  | 0.622902            | 0.622854                   | 0.622854  |
-
-(Equal symbols mean equal hashes, on each library.)
-
-`compare.py` under the three settings on machine A (`xcpu-v3.txt`) prints machine B's final run line for line:
-
-- the rows whose neighbour count differs from exact;
-- both thresholds, the calls and the quantiles;
-- a manifold identical to today's on all four libraries.
-
-So eca-doublet's own steps give the same result on both CPUs. The PCA does not, today or in eca-doublet: brisc's build
-alone moves ln10k's threshold, and numpy and OpenBLAS move liver20k's further. Making the PCA independent of the CPU is
-eca-pca's part. One way is to load one brisc build everywhere and fix numpy's and OpenBLAS's paths.
+eca-pca 0.1.0 gives the same PCs for any number of threads on one machine, but does not promise the same bits on every
+CPU model. Machine A's and machine B's PCs are not bit for bit the same on any of the four libraries, nor are the
+manifolds (`xcpu_ed.py`: `xcpu-ed-0.1.0-A.txt` and the end of `final-0.1.0-54893928.out`). The HVGs, the normalised cells and the simulated
+doublets hash the same on both machines. On these libraries the difference does not reach the result: the thresholds
+and calls are the same on both machines, in both paths. With eca-pca 0.0.2 they were not (E12).
 
 ## Speed
 
-The final run: machine B, the second of two repetitions, wall seconds (CPU seconds in brackets).
+The final run: machine B, eca-pca 0.1.0, the second of two repetitions, wall seconds (CPU seconds in brackets).
 
 4 threads:
 
 | step               | b3k, today  | b3k, eca-doublet | ln10k, today | ln10k, eca-doublet | fat14k, today | fat14k, eca-doublet | liver20k, today | liver20k, eca-doublet |
 |--------------------|-------------|------------------|--------------|--------------------|---------------|---------------------|-----------------|-----------------------|
-| before the PCA     | 1.82 (1.96) | 0.11 (0.40)      | 4.88 (5.15)  | 0.26 (0.96)        | 6.73 (7.08)   | 0.33 (1.19)         | 3.84 (4.08)     | 0.21 (0.76)           |
-| PCA (eca-pca)      | 0.14 (0.51) | 0.14 (0.47)      | 0.46 (1.73)  | 0.46 (1.73)        | 0.44 (1.65)   | 0.45 (1.66)         | 0.67 (2.59)     | 0.60 (2.28)           |
-| projection         | 0.15 (0.16) | 0.04 (0.14)      | 0.42 (0.42)  | 0.10 (0.37)        | 0.57 (0.58)   | 0.12 (0.47)         | 0.33 (0.33)     | 0.06 (0.24)           |
-| neighbours         | 0.34 (0.67) | 0.04 (0.18)      | 0.84 (2.79)  | 0.41 (1.60)        | 1.30 (4.16)   | 0.47 (1.82)         | 1.93 (6.59)     | 1.60 (6.35)           |
-| score, threshold   | 0.03 (0.04) | 0.02 (0.02)      | 0.02 (0.02)  | 0.01 (0.02)        | 0.02 (0.02)   | 0.01 (0.01)         | 0.02 (0.02)     | 0.01 (0.01)           |
-| **total**          | 2.49 (3.33) | 0.34 (1.21)      | 6.62 (10.12) | 1.24 (4.67)        | 9.06 (13.48)  | 1.37 (5.15)         | 6.79 (13.61)    | 2.47 (9.65)           |
+| before the PCA     | 1.96 (2.10) | 0.10 (0.36)      | 5.43 (5.71)  | 0.25 (0.90)        | 7.41 (7.76)   | 0.33 (1.20)         | 4.19 (4.41)     | 0.21 (0.78)           |
+| PCA (eca-pca)      | 0.12 (0.36) | 0.11 (0.32)      | 0.29 (1.00)  | 0.25 (0.84)        | 0.27 (0.95)   | 0.21 (0.74)         | 0.28 (0.92)     | 0.25 (0.84)           |
+| projection         | 0.17 (0.17) | 0.03 (0.13)      | 0.48 (0.48)  | 0.09 (0.34)        | 0.66 (0.66)   | 0.12 (0.47)         | 0.34 (0.34)     | 0.06 (0.22)           |
+| neighbours         | 0.36 (0.72) | 0.06 (0.23)      | 0.88 (2.88)  | 0.40 (1.55)        | 1.35 (4.35)   | 0.49 (1.92)         | 1.97 (7.04)     | 1.77 (6.98)           |
+| score, threshold   | 0.04 (0.04) | 0.02 (0.03)      | 0.02 (0.02)  | 0.01 (0.02)        | 0.01 (0.01)   | 0.01 (0.01)         | 0.02 (0.02)     | 0.01 (0.01)           |
+| **total**          | 2.65 (3.39) | 0.32 (1.07)      | 7.10 (10.09) | 0.99 (3.65)        | 9.71 (13.73)  | 1.16 (4.34)         | 6.79 (12.73)    | 2.29 (8.84)           |
 
 1 thread:
 
-| step               | b3k, today | b3k, eca-doublet | ln10k, today | ln10k, eca-doublet | fat14k, today | fat14k, eca-doublet | liver20k, today | liver20k, eca-doublet |
-|--------------------|------------|------------------|--------------|--------------------|---------------|---------------------|-----------------|-----------------------|
-| before the PCA     | 1.83       | 0.21             | 5.04         | 0.62               | 6.74          | 0.82                | 3.77            | 0.48                  |
-| PCA (eca-pca)      | 0.28       | 0.27             | 1.18         | 1.19               | 1.13          | 1.16                | 1.80            | 1.79                  |
-| projection         | 0.15       | 0.10             | 0.43         | 0.31               | 0.58          | 0.40                | 0.31            | 0.23                  |
-| neighbours         | 0.43       | 0.12             | 1.81         | 1.23               | 2.87          | 1.48                | 5.08            | 5.67                  |
-| score, threshold   | 0.02       | 0.02             | 0.01         | 0.01               | 0.01          | 0.01                | 0.01            | 0.01                  |
-| **total**          | 2.70       | 0.72             | 8.48         | 3.38               | 11.33         | 3.87                | 10.97           | 8.19                  |
+| step               | b3k, today  | b3k, eca-doublet | ln10k, today | ln10k, eca-doublet | fat14k, today | fat14k, eca-doublet | liver20k, today | liver20k, eca-doublet |
+|--------------------|-------------|------------------|--------------|--------------------|---------------|---------------------|-----------------|-----------------------|
+| before the PCA     | 1.99        | 0.22             | 5.71         | 0.69               | 7.73          | 0.94                | 4.44            | 0.54                  |
+| PCA (eca-pca)      | 0.25        | 0.23             | 0.71         | 0.62               | 0.64          | 0.57                | 0.70            | 0.67                  |
+| projection         | 0.17        | 0.11             | 0.48         | 0.32               | 0.66          | 0.46                | 0.36            | 0.25                  |
+| neighbours         | 0.52        | 0.17             | 2.32         | 1.38               | 3.47          | 1.68                | 5.94            | 6.50                  |
+| score, threshold   | 0.02        | 0.02             | 0.01         | 0.01               | 0.01          | 0.01                | 0.01            | 0.01                  |
+| **total**          | 2.95        | 0.75             | 9.23         | 3.02               | 12.51         | 3.66                | 11.45           | 7.97                  |
 
-- In total eca-doublet is faster on all four libraries: 2.7 to 7.3 times at 4 threads, 1.3 to 3.8 times at 1.
-- Before the PCA it is 16 to 20 times faster at 4 threads.
-- The PCA and the neighbour search are now most of eca-doublet's time: 53% to 89% at 4 threads.
+- In total eca-doublet is faster on all four libraries: 3.0 to 8.4 times at 4 threads, 1.4 to 3.9 times at 1.
+- Before the PCA it is 20 to 23 times faster at 4 threads.
+- The PCA and the neighbour search are most of eca-doublet's time: 54% to 88% at 4 threads.
 - Apart from the PCA, which is the same call in both, liver20k's neighbour search is the one step that is not clearly
-  faster: 1.60 against 1.93 s at 4 threads, but 5.67 against 5.08 s at 1 thread. Its manifold has a high intrinsic
+  faster: 1.77 against 1.97 s at 4 threads, but 6.50 against 5.94 s at 1 thread. Its manifold has a high intrinsic
   dimension, so the exact search computes 94% of all pairs (E2); brisc's search is approximate there and misses
-  neighbours (recall 0.970).
+  neighbours.
+- This run's machine was slower than that of the eca-pca 0.0.2 run (`final-54880622.out`): today's steps before the
+  PCA, the same code in both runs, took 8% to 18% longer. eca-pca 0.1.0's PCA is faster nonetheless (E12).
 
-The neighbour times above are eca-doublet's own kernel's. eca-neighbors' `knn_counts`, which replaced it, takes 4% to
-11% less time on ln10k, fat14k and liver20k, and 0.01 to 0.03 s more on b3k (E11).
-
-Where eca-doublet's time goes, part by part (machine A, `prof_c.py`, third repetition, wall s):
+Where eca-doublet's time goes, part by part (machine A, `prof_c.py`, third repetition, wall s). The rows are a run with
+eca-pca 0.0.2 (`prof-final.txt`), except the PCA with eca-pca 0.1.0 (`prof-0.1.0.txt`, load 24 to 27):
 
 | part                                     | fat14k, 4 threads | fat14k, 1 thread | liver20k, 4 threads | liver20k, 1 thread |
 |------------------------------------------|-------------------|------------------|---------------------|--------------------|
@@ -161,7 +134,8 @@ Where eca-doublet's time goes, part by part (machine A, `prof_c.py`, third repet
 | pairs                                    | 0.005             | 0.005            | 0.007               | 0.007              |
 | simulated doublets                       | 0.120             | 0.356            | 0.076               | 0.206              |
 | mean and sd of the genes                 | 0.012             | 0.015            | 0.007               | 0.006              |
-| PCA (eca-pca)                            | 0.444             | 1.448            | 0.842               | 2.755              |
+| PCA (eca-pca 0.0.2)                      | 0.444             | 1.448            | 0.842               | 2.755              |
+| PCA (eca-pca 0.1.0)                      | 0.207             | 0.565            | 0.472               | 0.841              |
 | axes                                     | 0.042             | 0.087            | 0.022               | 0.055              |
 | projection, cells                        | 0.012             | 0.039            | 0.008               | 0.024              |
 | projection, simulated doublets           | 0.038             | 0.132            | 0.024               | 0.075              |
@@ -268,7 +242,9 @@ libraries, on either machine.
 
 Today the shift, (mean / sd) · axes, is OpenBLAS's dgemv, whose kernel depends on the CPU. eca-doublet sums it in gene
 order. On machine A this changes fat14k's manifold in some entries, by at most 7.45 × 10⁻⁹; its neighbour counts,
-threshold and calls stay the same. The other three manifolds do not change. On machine B all four are identical.
+threshold and calls stay the same. The other three manifolds do not change. On machine B all four are identical. With
+eca-pca 0.1.0's PCs it changes one entry of ln10k and two of liver20k on machine A, and one of liver20k on machine B
+(Results); no threshold or call changes.
 
 ### E6. Simulated doublets: a merge, then a bitmap (bitmap kept)
 
@@ -352,6 +328,89 @@ Time (machine A, load 12; the lower of two repetitions):
 
 On ln10k, fat14k and liver20k eca-neighbors takes 4% to 11% less time; on b3k 0.01 s more at 4 threads and 0.03 s
 more at 1.
+
+### E12. eca-pca 0.1.0: kept
+
+eca-pca 0.1.0 replaces brisc's IRLBA with eca-pca's own block Lanczos engine. eca-doublet calls it as before,
+`pcs(X, n_comps, scale=True, num_threads)`. Its PCs differ from 0.0.2's in the last bits.
+
+eca-doublet's thresholds (`xcpu_ed.py`; the calls are 11, 11, 2 and 7 in every case):
+
+| threshold, eca-doublet   | b3k      | ln10k    | fat14k   | liver20k |
+|--------------------------|----------|----------|----------|----------|
+| eca-pca 0.0.2, machine A | 0.256538 | 0.361093 | 0.504915 | 0.622807 |
+| eca-pca 0.0.2, machine B | 0.256538 | 0.363647 | 0.504915 | 0.622854 |
+| eca-pca 0.1.0, machine A | 0.256538 | 0.361093 | 0.504915 | 0.622807 |
+| eca-pca 0.1.0, machine B | 0.256538 | 0.361093 | 0.504915 | 0.622807 |
+
+Today's path moves with it: on machine B its thresholds are now 0.373862 for ln10k (0.371308 with 0.0.2) and 0.622807
+for liver20k (0.620035); b3k's and fat14k's stay.
+
+The PCA step in eca-doublet (machine B, second repetition, wall s; `final-54880622.out` and `final-0.1.0-54893928.out`;
+the 0.1.0 run's machine was the slower one, see Speed):
+
+| PCA, wall s      | b3k  | ln10k | fat14k | liver20k |
+|------------------|------|-------|--------|----------|
+| 0.0.2, 4 threads | 0.14 | 0.46  | 0.45   | 0.60     |
+| 0.1.0, 4 threads | 0.11 | 0.25  | 0.21   | 0.25     |
+| 0.0.2, 1 thread  | 0.27 | 1.19  | 1.16   | 1.79     |
+| 0.1.0, 1 thread  | 0.23 | 0.62  | 0.57   | 0.67     |
+
+The first call in a new process gains most (`cold.py`, machine B, 4 threads, two runs each; eca-doublet's whole call in
+wall s, its PCA step in brackets):
+
+|               | b3k, first call       | b3k, second call      | liver20k, first call  | liver20k, second call |
+|---------------|-----------------------|-----------------------|-----------------------|-----------------------|
+| eca-pca 0.0.2 | 3.86–3.94 (1.85–1.87) | 0.38–0.39 (0.14)      | 6.35–6.37 (2.44–2.50) | 2.80–2.82 (0.67–0.68) |
+| eca-pca 0.1.0 | 2.13–2.20 (0.13–0.14) | 0.34–0.37 (0.09–0.11) | 4.17–4.19 (0.30)      | 2.36–2.37 (0.24–0.25) |
+
+The rest of the first call's extra time is outside the PCA, mostly modules imported on first use: pandas alone takes
+about 1 s to import.
+
+On a loaded machine 0.0.2's PCA could stall. On machine A at load 36, the cold b3k call's PCA took 12.4 s and the
+second call's 5.7 s, against 0.22 and 0.17 s with 0.1.0 (`cold-A-smoke.txt`, one run each). eca-pca's notes for 0.1.0
+say it no longer stalls on busy CPUs, since it no longer uses libgomp.
+
+**With eca-pca 0.0.2 the PCA depended on the CPU.** The two machines gave different thresholds, in both paths
+(`final-54880622.out` on machine B):
+
+| threshold           | ln10k, today | ln10k, eca-doublet | liver20k, today | liver20k, eca-doublet |
+|---------------------|--------------|--------------------|-----------------|-----------------------|
+| machine A (AVX-512) | 0.368755     | 0.361093           | 0.622807        | 0.622807              |
+| machine B (AVX2)    | 0.371308     | 0.363647           | 0.620035        | 0.622854              |
+
+The calls were the same on both (11, 11, 2; 8 today and 7 in eca-doublet). The rest of this entry is where the
+difference came from.
+
+eca-pca 0.0.2 ran brisc's IRLBA. brisc ships its compiled code in three builds (x86-64-v2, v3 and v4) and loads the v4
+build when numpy reports AVX-512. numpy and OpenBLAS also pick their code by the CPU: numpy its SIMD paths, OpenBLAS
+its kernels.
+
+`xcpu_ed.py` hashes eca-doublet's intermediates and prints the threshold. It ran on machine A under three settings, and
+natively on machine B. `xcpu_run.py` makes brisc load its v3 build on machine A;
+`NPY_DISABLE_CPU_FEATURES="X86_V4 AVX512_ICL AVX512_SPR"` keeps numpy to its AVX2 paths;
+`OPENBLAS_CORETYPE=Haswell` picks OpenBLAS's AVX2 kernels.
+
+|                                             | A, native | A, brisc's v3 build | A, all three AVX2 settings | B, native |
+|---------------------------------------------|-----------|---------------------|----------------------------|-----------|
+| HVGs, normalised cells, simulated doublets  | h₁        | h₁                  | h₁                         | h₁        |
+| PCs and manifold                            | h₂        | h₃                  | h₄                         | h₄        |
+| threshold, b3k                              | 0.256538  | 0.256538            | 0.256538                   | 0.256538  |
+| threshold, ln10k                            | 0.361093  | 0.363647            | 0.363647                   | 0.363647  |
+| threshold, fat14k                           | 0.504915  | 0.504915            | 0.504915                   | 0.504915  |
+| threshold, liver20k                         | 0.622807  | 0.622902            | 0.622854                   | 0.622854  |
+
+(Equal symbols mean equal hashes, on each library.)
+
+`compare.py` under the three settings on machine A (`xcpu-v3.txt`) printed, line for line, machine B's run with
+eca-pca 0.0.2 (`final-54880622.out`):
+
+- the rows whose neighbour count differs from exact;
+- both thresholds, the calls and the quantiles;
+- a manifold identical to today's on all four libraries.
+
+So eca-doublet's own steps gave the same result on both CPUs. The PCA did not, today or in eca-doublet: brisc's build
+alone moved ln10k's threshold, and numpy and OpenBLAS moved liver20k's further.
 
 ## Fixes
 

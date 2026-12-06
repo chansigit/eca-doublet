@@ -16,9 +16,9 @@ except the PCA is computed in C.
 
 **Each step.** Every step does scanpy's and scipy's arithmetic in their order: the same sums, accumulated in the same
 order and precision. This covers cell filters, row sums, HVG statistics, the doublet pairs and their sums, z-scores
-and the projection. On the four test libraries, on an AVX2 CPU, every intermediate up to the manifold is bit for bit
-`cellgraph.scrublet`'s. On an AVX-512 CPU one library's manifold differs by one float32 ulp in some entries, because of
-the shift below (see [docs/experiments.md](docs/experiments.md)).
+and the projection. On the four test libraries every intermediate up to the manifold is bit for bit
+`cellgraph.scrublet`'s, except one or two entries of the manifold in some libraries, which differ in the last bits
+because of the shift below (see [docs/experiments.md](docs/experiments.md)).
 
 **Two choices that do not depend on the CPU.** Today's results vary with the CPU type at two points, and eca-doublet
 takes a fixed reference there:
@@ -27,11 +27,10 @@ takes a fixed reference there:
   the last bit for about 5% of values.
 - The shift onto the PCs is a sequential dot product, not OpenBLAS's CPU-specific dgemv.
 
-**The PCA depends on the CPU.** It is eca-pca's, which runs brisc's IRLBA. brisc loads a different build of its
-compiled code on AVX-512 CPUs than on AVX2 CPUs, and numpy and OpenBLAS also pick their code by the CPU. The PCs differ
-in the last bits, and the manifold, the scores and the threshold follow them, in today's path and in eca-doublet
-alike. ln10k's threshold, for example, is 0.3636 on an AVX2 CPU and 0.3611 on an AVX-512 CPU. eca-doublet's own steps
-give the same result on both.
+**The PCA.** It is eca-pca's (0.1.0 or later): the same PCs for any number of threads on one machine, but not bit for
+bit the same on every CPU model, and the manifold and the scores follow the PCs. On the four test libraries an AVX2 and
+an AVX-512 CPU gave PCs that differ, but the same thresholds and calls. eca-doublet's own steps give the same result on
+both.
 
 **The neighbours are exact.** cellgraph uses brisc's approximate search. eca-doublet counts with eca-neighbors'
 `knn_counts`, which finds each point's k nearest other points:
@@ -68,17 +67,23 @@ The steps are also available on their own:
 
 ## Install
 
+The release wheel is for CPython 3.12 on x86-64 Linux:
+
+```
+pip install https://github.com/chansigit/eca-doublet/releases/download/v0.1.0/eca_doublet-0.1.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
+```
+
 From source (needs a C compiler with OpenMP):
 
 ```
-pip install git+https://github.com/chansigit/eca-doublet
+pip install git+https://github.com/chansigit/eca-doublet@v0.1.0
 ```
 
 It needs:
 
 - an x86-64 CPU with AVX2 and FMA (x86-64-v3);
-- numpy, scipy, pandas, scikit-learn and scikit-image;
-- eca-pca and eca-neighbors 0.0.2 or later, installed separately from their GitHub releases.
+- numpy 2, scipy, pandas, scikit-learn and scikit-image;
+- eca-pca 0.1.0 or later and eca-neighbors 0.0.2 or later, installed separately from their GitHub releases.
 
 ## Tests
 
