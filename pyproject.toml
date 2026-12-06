@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=64", "wheel", "Cython>=3.0", "numpy>=2.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "eca-doublet"
+version = "0.0.1.dev0"
+description = "Scrublet doublet detection, fast and exact, built for the ECA project"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+# eca-pca (the PCA) is installed separately
+dependencies = ["numpy>=1.24", "scipy>=1.10", "pandas", "scikit-learn", "scikit-image"]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[tool.setuptools]
+packages = ["eca_doublet"]
+
+[tool.setuptools.package-data]
+"eca_doublet" = ["*.pyx", "*.h"]

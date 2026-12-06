@@ -1,0 +1,317 @@
+# Experiments
+
+Every experiment, kept or rejected, with its numbers. The scripts and their outputs are in
+`$GROUP_SCRATCH/chensj16/eca/runs/eca-doublet-20261205/dev/`.
+
+## How things are measured
+
+**Today's path** is `cellgraph.scrublet` (eca-rsi dev). `compare.py` copies its code step by step to keep every
+intermediate:
+
+- scanpy's `filter_genes` and `filter_cells`, `normalize_total`, the log1p layer and the seurat HVGs;
+- `scrublet_simulate_doublets`, the normalisation to 1e6 and the z-score in scipy;
+- `eca_pca.pcs`, the projection, brisc's neighbour search, the score and `threshold_minimum`.
+
+`compare.py` then checks eca-doublet against it:
+
+- the cells, the HVGs, both normalised matrices and the manifold, bit for bit;
+- the neighbour counts, the scores, the thresholds and the calls;
+- eca-doublet's result at 1 and 2 threads against 4.
+
+**Libraries.** Raw counts. b3k, ln10k and fat14k are the cells a finished run kept (its counts layer); liver20k is a
+whole sample as qc.py receives it. The filters keep every cell of all four.
+
+| name     | cells × genes   | non-zeros | technology, tissue  | HVGs  | k_adj |
+|----------|-----------------|-----------|---------------------|-------|-------|
+| b3k      | 2,777 × 42,128  | 9.6 M     | 10x, blood          | 3,525 | 78    |
+| ln10k    | 10,157 × 42,128 | 23.9 M    | 10x, lymph node     | 2,799 | 150   |
+| fat14k   | 14,351 × 42,128 | 31.8 M    | 10x, fat            | 3,160 | 180   |
+| liver20k | 20,017 × 54,651 | 16.4 M    | sci-RNA-seq3, liver | 2,046 | 213   |
+
+**Machines.**
+
+- A: Intel Xeon Gold 5118 (Skylake-SP, AVX-512), shared with other jobs. Development runs; each output line carries
+  the load.
+- B: Intel Xeon E5-2640 v4 (Broadwell, AVX2), 4 CPUs of the job's own, load about 8. The final run.
+- C: AMD EPYC 8224P (AVX-512), quiet. The neighbour benchmark.
+
+Wall times move with the load. CPU seconds are steadier.
+
+**Software.** The project's image:
+
+- Python 3.12.14, numpy 2.5.5, scipy 1.18.1, pandas 2.3.3;
+- scikit-learn 1.9.0, scikit-image 0.26.0, scanpy 1.12.6, anndata 0.13.4, brisc 0.2.7.dev6;
+- glibc 2.41.
+
+eca-doublet is built with gcc 14 and `-O3 -fopenmp -ffp-contract=off -fno-math-errno -march=x86-64-v3`.
+
+## Results on the four libraries
+
+The final run: machine B, 4 threads (`final-54880622.out`).
+
+|                                                       | b3k                | ln10k                  | fat14k                 | liver20k                  |
+|-------------------------------------------------------|--------------------|------------------------|------------------------|---------------------------|
+| cells, HVGs, normalised matrices, manifold            | identical          | identical              | identical              | identical                 |
+| rows whose neighbour count differs, brisc vs exact     | 48 of 8,331, max 3 | 578 of 30,471, max 39  | 792 of 43,053, max 29  | 21,405 of 60,051, max 16  |
+| threshold, today                                      | 0.256538           | 0.371308               | 0.507649               | 0.620035                  |
+| threshold, eca-doublet                                | 0.256538           | 0.363647               | 0.504915               | 0.622854                  |
+| calls, today                                          | 11                 | 11                     | 2                      | 8                         |
+| calls, eca-doublet                                    | 11                 | 11                     | 2                      | 7                         |
+| cells called by only one of the two                   | 0                  | 0                      | 0                      | 3                         |
+| 0.75-quantile of the simulated scores, today          | 0.506494           | 0.663717               | 0.311594               | 0.375912                  |
+| 0.75-quantile of the simulated scores, eca-doublet    | 0.506494           | 0.663717               | 0.311594               | 0.375912                  |
+| simulated doublets above the threshold, today         | 52.95%             | 35.93%                 | 19.87%                 | 3.99%                     |
+| simulated doublets above the threshold, eca-doublet   | 52.95%             | 35.91%                 | 19.86%                 | 3.75%                     |
+| eca-doublet at 1 and 2 threads                        | identical          | identical              | identical              | identical                 |
+
+Every difference comes from the neighbours: brisc's search is approximate, eca-doublet's exact. liver20k is where
+brisc misses most: its recall is 0.970 there, against 0.999 on the other three.
+
+On machine A the calls are the same (11, 11, 2; 8 today and 7 in eca-doublet, 3 cells differing), and so are the
+thresholds of b3k and fat14k. ln10k's and liver20k's thresholds are not, for both paths:
+
+| threshold         | ln10k, today | ln10k, eca-doublet | liver20k, today | liver20k, eca-doublet |
+|-------------------|--------------|--------------------|-----------------|-----------------------|
+| machine A (AVX-512) | 0.368755   | 0.361093           | 0.622807        | 0.622807              |
+| machine B (AVX2)    | 0.371308   | 0.363647           | 0.620035        | 0.622854              |
+
+The next section shows where that comes from.
+
+## The PCA depends on the CPU
+
+eca-pca runs brisc's IRLBA. brisc ships its compiled code in three builds (x86-64-v2, v3 and v4) and loads the v4 build
+when numpy reports AVX-512. numpy and OpenBLAS also pick their code by the CPU: numpy its SIMD paths, OpenBLAS its
+kernels.
+
+`xcpu_ed.py` hashes eca-doublet's intermediates and prints the threshold. It ran on machine A under three settings, and
+natively on machine B. `xcpu_run.py` makes brisc load its v3 build on machine A;
+`NPY_DISABLE_CPU_FEATURES="X86_V4 AVX512_ICL AVX512_SPR"` keeps numpy to its AVX2 paths;
+`OPENBLAS_CORETYPE=Haswell` picks OpenBLAS's AVX2 kernels.
+
+|                                             | A, native | A, brisc's v3 build | A, all three AVX2 settings | B, native |
+|---------------------------------------------|-----------|---------------------|----------------------------|-----------|
+| HVGs, normalised cells, simulated doublets  | h₁        | h₁                  | h₁                         | h₁        |
+| PCs and manifold                            | h₂        | h₃                  | h₄                         | h₄        |
+| threshold, b3k                              | 0.256538  | 0.256538            | 0.256538                   | 0.256538  |
+| threshold, ln10k                            | 0.361093  | 0.363647            | 0.363647                   | 0.363647  |
+| threshold, fat14k                           | 0.504915  | 0.504915            | 0.504915                   | 0.504915  |
+| threshold, liver20k                         | 0.622807  | 0.622902            | 0.622854                   | 0.622854  |
+
+(Equal symbols mean equal hashes, on each library.)
+
+`compare.py` under the three settings on machine A (`xcpu-v3.txt`) prints machine B's final run line for line:
+
+- the rows whose neighbour count differs from exact;
+- both thresholds, the calls and the quantiles;
+- a manifold identical to today's on all four libraries.
+
+So eca-doublet's own steps give the same result on both CPUs. The PCA does not, today or in eca-doublet: brisc's build
+alone moves ln10k's threshold, and numpy and OpenBLAS move liver20k's further. Making the PCA independent of the CPU is
+eca-pca's part. One way is to load one brisc build everywhere and fix numpy's and OpenBLAS's paths.
+
+## Speed
+
+The final run: machine B, the second of two repetitions, wall seconds (CPU seconds in brackets).
+
+4 threads:
+
+| step               | b3k, today  | b3k, eca-doublet | ln10k, today | ln10k, eca-doublet | fat14k, today | fat14k, eca-doublet | liver20k, today | liver20k, eca-doublet |
+|--------------------|-------------|------------------|--------------|--------------------|---------------|---------------------|-----------------|-----------------------|
+| before the PCA     | 1.82 (1.96) | 0.11 (0.40)      | 4.88 (5.15)  | 0.26 (0.96)        | 6.73 (7.08)   | 0.33 (1.19)         | 3.84 (4.08)     | 0.21 (0.76)           |
+| PCA (eca-pca)      | 0.14 (0.51) | 0.14 (0.47)      | 0.46 (1.73)  | 0.46 (1.73)        | 0.44 (1.65)   | 0.45 (1.66)         | 0.67 (2.59)     | 0.60 (2.28)           |
+| projection         | 0.15 (0.16) | 0.04 (0.14)      | 0.42 (0.42)  | 0.10 (0.37)        | 0.57 (0.58)   | 0.12 (0.47)         | 0.33 (0.33)     | 0.06 (0.24)           |
+| neighbours         | 0.34 (0.67) | 0.04 (0.18)      | 0.84 (2.79)  | 0.41 (1.60)        | 1.30 (4.16)   | 0.47 (1.82)         | 1.93 (6.59)     | 1.60 (6.35)           |
+| score, threshold   | 0.03 (0.04) | 0.02 (0.02)      | 0.02 (0.02)  | 0.01 (0.02)        | 0.02 (0.02)   | 0.01 (0.01)         | 0.02 (0.02)     | 0.01 (0.01)           |
+| **total**          | 2.49 (3.33) | 0.34 (1.21)      | 6.62 (10.12) | 1.24 (4.67)        | 9.06 (13.48)  | 1.37 (5.15)         | 6.79 (13.61)    | 2.47 (9.65)           |
+
+1 thread:
+
+| step               | b3k, today | b3k, eca-doublet | ln10k, today | ln10k, eca-doublet | fat14k, today | fat14k, eca-doublet | liver20k, today | liver20k, eca-doublet |
+|--------------------|------------|------------------|--------------|--------------------|---------------|---------------------|-----------------|-----------------------|
+| before the PCA     | 1.83       | 0.21             | 5.04         | 0.62               | 6.74          | 0.82                | 3.77            | 0.48                  |
+| PCA (eca-pca)      | 0.28       | 0.27             | 1.18         | 1.19               | 1.13          | 1.16                | 1.80            | 1.79                  |
+| projection         | 0.15       | 0.10             | 0.43         | 0.31               | 0.58          | 0.40                | 0.31            | 0.23                  |
+| neighbours         | 0.43       | 0.12             | 1.81         | 1.23               | 2.87          | 1.48                | 5.08            | 5.67                  |
+| score, threshold   | 0.02       | 0.02             | 0.01         | 0.01               | 0.01          | 0.01                | 0.01            | 0.01                  |
+| **total**          | 2.70       | 0.72             | 8.48         | 3.38               | 11.33         | 3.87                | 10.97           | 8.19                  |
+
+- In total eca-doublet is faster on all four libraries: 2.7 to 7.3 times at 4 threads, 1.3 to 3.8 times at 1.
+- Before the PCA it is 16 to 20 times faster at 4 threads.
+- The PCA and the neighbour search are now most of eca-doublet's time: 53% to 89% at 4 threads.
+- Apart from the PCA, which is the same call in both, liver20k's neighbour search is the one step that is not clearly
+  faster: 1.60 against 1.93 s at 4 threads, but 5.67 against 5.08 s at 1 thread. Its manifold has a high intrinsic
+  dimension, so the exact search computes 94% of all pairs (E2); brisc's search is approximate there and misses
+  neighbours (recall 0.970).
+
+Where eca-doublet's time goes, part by part (machine A, `prof_c.py`, third repetition, wall s):
+
+| part                                     | fat14k, 4 threads | fat14k, 1 thread | liver20k, 4 threads | liver20k, 1 thread |
+|------------------------------------------|-------------------|------------------|---------------------|--------------------|
+| filters, copy, row sums                  | 0.086             | 0.303            | 0.053               | 0.160              |
+| median and scale                         | 0.029             | 0.029            | 0.015               | 0.016              |
+| HVG statistics                           | 0.062             | 0.185            | 0.035               | 0.096              |
+| HVG selection (pandas)                   | 0.006             | 0.007            | 0.006               | 0.007              |
+| HVG subset, normalisation to 1e6         | 0.056             | 0.229            | 0.027               | 0.105              |
+| pairs                                    | 0.005             | 0.005            | 0.007               | 0.007              |
+| simulated doublets                       | 0.120             | 0.356            | 0.076               | 0.206              |
+| mean and sd of the genes                 | 0.012             | 0.015            | 0.007               | 0.006              |
+| PCA (eca-pca)                            | 0.444             | 1.448            | 0.842               | 2.755              |
+| axes                                     | 0.042             | 0.087            | 0.022               | 0.055              |
+| projection, cells                        | 0.012             | 0.039            | 0.008               | 0.024              |
+| projection, simulated doublets           | 0.038             | 0.132            | 0.024               | 0.075              |
+
+## Experiments
+
+### E1. A numpy replica of scanpy's steps: rejected
+
+The first version did scanpy's steps in numpy and scipy, in scanpy's order, and replaced only the neighbour search. It
+was no faster than scanpy before the search (machine A, 4 threads, load 10 to 18, second repetition):
+
+| step, wall s         | ln10k, today | ln10k, replica | fat14k, today | fat14k, replica | liver20k, today | liver20k, replica |
+|----------------------|--------------|----------------|---------------|-----------------|-----------------|-------------------|
+| filter               | 1.79         | 2.57           | 2.33          | 2.09            | 1.33            | 1.07              |
+| normalise, HVG       | 1.78         | 3.12           | 2.14          | 3.24            | 1.16            | 1.67              |
+| simulate             | 0.68         | 0.36           | 0.91          | 0.48            | 0.57            | 0.35              |
+| 1e6, z-score         | 1.13         | 0.95           | 1.38          | 1.28            | 0.77            | 0.68              |
+| total                | 9.11         | 8.42           | 9.60          | 8.72            | 7.85            | 7.07              |
+
+What the totals gained came from the neighbour search alone (ln10k 1.86 s today, 0.48 s exact). Everything before the
+PCA moved to C (E3).
+
+### E2. The neighbour count
+
+Scrublet needs, for each point, how many of its k nearest other points are simulated doublets. k is large: k_adj − 1
+is 77 to 212 here. Three ways to get it, on the 60,000 × 30 Scrublet manifold of 20,000 PBMC cells (eca-neighbors'
+"scrub" input, k = 212; `bench_knn.py`):
+
+| machine C, quiet          | 4 threads, wall s | 4 threads, CPU s | 1 thread, s | rows whose count differs from exact |
+|---------------------------|-------------------|------------------|-------------|-------------------------------------|
+| brisc (today)             | 1.93              | 6.51             | 6.19        | 16,430 of 60,000, max 20            |
+| eca-neighbors, exact      | 2.61              | 9.44             | 9.50        | 0                                   |
+| eca-doublet, exact count  | 1.20              | 4.75             | 4.72        | 0                                   |
+
+On machine A, loaded (load 60 to 81; 4 threads and 1), the ranking is the same: brisc 9.1 to 10.8 CPU s,
+eca-neighbors 14.5 to 17.0, eca-doublet 6.2 to 7.2.
+
+eca-doublet's kernel (`knn_count.h`):
+
+- a k-means index of cells, rows sorted by cell and by distance to the centroid;
+- bounds on the distance from the centroids, to skip whole cells and rows;
+- the remaining distances in 6 × 16 AVX2 FMA tiles, in float32 with an error bound per pair, the candidates
+  narrowed by selection;
+- the final ranking in double over the float32 manifold, ties to the lower row.
+
+Its result does not depend on the number of threads or on the cell size.
+
+On this input (machine C, 4 threads), 2.34 × 10⁹ pairs were computed, 65% of all pairs, 39,000 per row. 1,054 per row
+passed the bound. The tiles took 3.94 thread-seconds, 1.69 ns per pair; the setup 0.02, the bounds 0.28, the final
+ranking 0.45.
+
+Rows per cell (machine A, 2 threads, CPU s):
+
+| rows per cell | liver20k | fat14k |
+|---------------|----------|--------|
+| 128           | 9.57     | 2.59   |
+| 256           | 8.41     | 2.24   |
+| 512           | 8.22     | 2.33   |
+
+256 is the default. On machine A, loaded, 128 cost 7.2 to 8.3 CPU s on the "scrub" input, against 6.2 to 7.2 for 256
+and 6.2 to 7.1 for 512.
+
+Not every input prunes well. liver20k's manifold has a high intrinsic dimension: 94% of all pairs are computed, against
+25% for fat14k.
+
+### E3. Preprocessing in C: kept
+
+The filters, the normalisation, the HVG statistics, the simulated doublets, the z-score and the projection moved to C
+(`prep.h`), each doing scanpy's and scipy's arithmetic in their order. The HVG selection itself stays in pandas, as in
+scanpy. The first C version (machine A, 4 threads, load 13 to 14, second repetition, wall s):
+
+| step           | b3k, today | b3k, C | ln10k, today | ln10k, C | fat14k, today | fat14k, C |
+|----------------|------------|--------|--------------|----------|---------------|-----------|
+| filter         | 0.70       | 0.04   | 1.84         | 0.08     | 2.32          | 0.13      |
+| normalise, HVG | 0.69       | 0.09   | 1.68         | 0.21     | 2.29          | 0.29      |
+| simulate       | 0.21       | 0.08   | 0.68         | 0.20     | 0.92          | 0.28      |
+| z-score        | 0.32       | < 0.01 | 1.14         | 0.01     | 1.39          | 0.01      |
+| PCA            | 0.18       | 0.16   | 0.52         | 0.49     | 0.47          | 0.45      |
+| project        | 0.16       | 0.17   | 0.39         | 0.47     | 0.53          | 0.62      |
+| neighbours     | 0.48       | 0.05   | 1.07         | 0.46     | 1.85          | 0.57      |
+| total          | 2.76       | 0.62   | 7.33         | 1.93     | 9.78          | 2.37      |
+
+The intermediates were bit for bit today's on all three. E6, E8 and E9 then took the slow parts of this version.
+
+### E4. log1p, expm1 and log from the C library: kept
+
+On an AVX-512 CPU numpy uses its own SIMD versions of these functions. They differ from glibc's in the last bit
+(machine A, `cpu_dep.py`):
+
+| | b3k | liver20k |
+|---|---|---|
+| float32 log1p of the normalised values | 6,787 of 140,767 distinct values | 3,997 of 71,193 |
+| float32 expm1(log1p(·)) | 7,603 | 4,314 |
+| float64 log1p of the gene means | 1,203 of 21,520 genes | 732 of 22,941 |
+| float64 log of the dispersions | 11 | 5 |
+
+So today's HVG statistics depend on the CPU. eca-doublet takes glibc's on every CPU. No HVG changed on any of the four
+libraries, on either machine.
+
+### E5. The shift as a sequential dot product: kept
+
+Today the shift, (mean / sd) · axes, is OpenBLAS's dgemv, whose kernel depends on the CPU. eca-doublet sums it in gene
+order. On machine A this changes fat14k's manifold in some entries, by at most 7.45 × 10⁻⁹; its neighbour counts,
+threshold and calls stay the same. The other three manifolds do not change. On machine B all four are identical.
+
+### E6. Simulated doublets: a merge, then a bitmap (bitmap kept)
+
+A simulated doublet is the sum of two cells' raw counts over the HVGs, as scipy adds two rows. The first version merged
+the two sorted rows: fat14k 0.61 s at 1 thread, 0.18 s at 4. The second scatters both rows into a dense buffer and
+marks the genes in a bitmap, then reads the genes back in order; when every count is positive, the length of each row
+is a popcount. fat14k 0.36 s at 1 thread, 0.12 s at 4.
+
+### E7. Drawing the pairs: kept
+
+scanpy draws the pairs with scikit-learn's `sample_without_replacement`. For Scrublet's sizes that is its tracking
+selection, a loop that draws one number at a time. eca-doublet draws the same numbers from the same `RandomState`
+stream with numpy's vectorised `randint`, and falls back to scikit-learn when the draw is not that method.
+On 277 cases the draws are identical:
+
+- 2 to 70,001 cells;
+- 5 seeds;
+- ratios 0.5 to 3.
+
+scikit-learn took 7.44 s for all of them, eca-doublet 0.42 s.
+
+### E8. The projection: false sharing, then registers
+
+The projection multiplies every cell's z-scores by the axes. The first parallel version gave each thread rows of one
+shared buffer: fat14k's simulated doublets took 0.42 s at 4 threads, against 0.32 s at 1. Threads were writing to the
+same cache lines. Padding each thread's buffer brought it to 0.19 s. Keeping the row's sums in AVX2 registers (up to 32
+PCs) brought it to 0.04 s. Each sum still adds in scipy's order.
+
+### E9. Sums over cells, split by genes: kept
+
+A sum over cells (the HVG statistics, the axes) split between threads by cells would add in an order that depends on
+the number of threads. eca-doublet splits the genes instead, with equal shares of non-zeros, so each gene is summed by
+one thread in cell order. fat14k, 4 threads: the HVG sums went from 0.27 s to 0.06 s, the axes from 0.10 s to 0.04 s.
+
+### E10. A partial-distance check in the kernel: rejected
+
+The idea: compute the distance over the first m PCs, and skip the rest when that already exceeds the current k-th
+distance. Over 400 queries (`partial.py`), the share of pairs the first m PCs alone would rule out:
+
+| m | liver20k: variance share | liver20k: pairs ruled out | fat14k: variance share | fat14k: pairs ruled out |
+|---|---|---|---|---|
+| 4 | 0.44 | 0.45 | 0.59 | 0.79 |
+| 8 | 0.61 | 0.67 | 0.72 | 0.87 |
+| 12 | 0.71 | 0.79 | 0.80 | 0.92 |
+| 16 | 0.78 | 0.87 | 0.87 | 0.95 |
+
+In the kernel the tiles compute 16 pairs at a time, and the check has to drop whole tiles. Splitting at PC m
+(machine A, 2 threads, ns per computed pair):
+
+| split at | none | 8 | 10 | 12 | 15 | 18 |
+|---|---|---|---|---|---|---|
+| liver20k | 2.34 | 2.27 | 2.87 | 2.85 | 2.11 | 2.34 |
+| fat14k | 3.29 | 3.32 | 3.52 | 3.46 | 3.38 | 3.27 |
+
+At best 10%, within the load's noise, and only on liver20k. The split was removed.
