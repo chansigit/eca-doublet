@@ -98,18 +98,6 @@ static float ed_select(float *a, int m, int r) {
     return a[lo];
 }
 
-/* tau: the (k+1)-th smallest upper bound among a point's candidates (itself among them once its cell has been
- * searched), so an upper bound of its k-th distance to another point; candidates whose lower bound exceeds it go */
-static float ed_tighten(float *bu, float *bl, int32_t *bi, int *cnt, int k, float *scr) {
-    int c = *cnt, j = 0;
-    memcpy(scr, bu, sizeof(float) * c);
-    float t = ed_select(scr, c, k);
-    for (int e = 0; e < c; e++)
-        if (bl[e] <= t) { bu[j] = bu[e]; bl[j] = bl[e]; bi[j++] = bi[e]; }
-    *cnt = j;
-    return t;
-}
-
 static inline float ed_up(double x) { /* the float nearest above x */
     float f = (float)x;
     return (double)f < x ? nextafterf(f, INFINITY) : f;
@@ -213,6 +201,37 @@ static int ed_cmp_did(const void *a, const void *b) {
     const ed_did *x = a, *y = b;
     if (x->d != y->d) return x->d < y->d ? -1 : 1;
     return (x->id > y->id) - (x->id < y->id);
+}
+
+/* tau: the (k+1)-th smallest upper bound among a point's candidates (itself among them once its cell has been
+ * searched), so an upper bound of its k-th distance to another point; candidates whose lower bound exceeds it go.
+ * When that frees too little room (exact ties, or wide float32 bounds far from the origin), the candidates are ranked
+ * by the double distance and the first k + 1 by (distance, row) kept: the others have k other points before them.
+ * Either way at most B - 2 ED_W candidates remain, so the next group of 16 fits in the buffer (B + 2 ED_W). xs: the
+ * point's own row of X; band: scratch for B + 2 ED_W candidates. */
+static float ed_tighten(float *bu, float *bl, int32_t *bi, int *cnt, int k, float *scr, int B, const float *X,
+                        const float *xs, int d, ed_did *band) {
+    int c = *cnt, j = 0;
+    memcpy(scr, bu, sizeof(float) * c);
+    float t = ed_select(scr, c, k);
+    for (int e = 0; e < c; e++)
+        if (bl[e] <= t) { bu[j] = bu[e]; bl[j] = bl[e]; bi[j++] = bi[e]; }
+    if (j > B - 2 * ED_W) {
+        for (int e = 0; e < j; e++) {
+            band[e].id = bi[e];
+            band[e].d = ed_d64(xs, X + (size_t)bi[e] * d, d);
+        }
+        qsort(band, j, sizeof(ed_did), ed_cmp_did);
+        j = k + 1;
+        for (int e = 0; e < j; e++) {
+            bi[e] = band[e].id;
+            bu[e] = ed_up(band[e].d);
+            bl[e] = ed_down(band[e].d);
+        }
+        t = bu[k];
+    }
+    *cnt = j;
+    return t;
 }
 
 static void *ed_alloc(size_t bytes) { /* 64-byte aligned, at least 64 bytes */
@@ -473,7 +492,8 @@ static int ed_sim_counts(const float *X, int n, int d, int n_obs, int k, int thr
                                                  bli, bii, cnt[i]);
                             s_kept += __builtin_popcount(m0) + __builtin_popcount(m1);
                             if (cnt[i] > B) {
-                                th[r] = tau[i] = ed_tighten(bui, bli, bii, cnt + i, k, scr);
+                                const float *xs = X + (size_t)qid[p0 + i] * d;
+                                th[r] = tau[i] = ed_tighten(bui, bli, bii, cnt + i, k, scr, B, X, xs, d, band);
                                 s_sel++;
                             }
                         }
@@ -481,7 +501,8 @@ static int ed_sim_counts(const float *X, int n, int d, int n_obs, int k, int thr
                 }
                 for (int i = 0; i < nr; i++) /* a first tau as soon as there are k + 1 candidates */
                     if (tau[i] == FLT_MAX && cnt[i] > k) {
-                        tau[i] = ed_tighten(bu + (size_t)i * cap, bl + (size_t)i * cap, bi + (size_t)i * cap, cnt + i, k, scr);
+                        tau[i] = ed_tighten(bu + (size_t)i * cap, bl + (size_t)i * cap, bi + (size_t)i * cap, cnt + i,
+                                            k, scr, B, X, X + (size_t)qid[p0 + i] * d, d, band);
                         s_sel++;
                     }
             }

@@ -87,7 +87,8 @@ pytest tests
 
 The tests check three things:
 
-- the neighbour count against a brute-force search in double;
+- the neighbour count against a brute-force search in double, also with exact ties and with points far from the
+  origin;
 - the manifold against a reference built from scipy's operations, on synthetic inputs (dtypes, dense input, input
   that is not canonical, counts past 4096, fractional values);
 - the intermediates against scanpy's own steps, when scanpy is installed.

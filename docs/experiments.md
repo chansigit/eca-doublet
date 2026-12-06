@@ -315,3 +315,32 @@ In the kernel the tiles compute 16 pairs at a time, and the check has to drop wh
 | fat14k | 3.29 | 3.32 | 3.52 | 3.46 | 3.38 | 3.27 |
 
 At best 10%, within the load's noise, and only on liver20k. The split was removed.
+
+## Fixes
+
+### F1. The candidate buffer could overflow
+
+ECA-RSI found this while porting the search to eca-neighbors.
+
+**Symptom.** Two cases crashed with heap corruption. Both used 2,000 × 8 points, 1,000 of them observed, k = 10:
+
+- half the points identical;
+- every point shifted 3,000 away from the origin.
+
+Real data can hit the first case: cells with no counts in the HVGs all project onto one point.
+
+**Cause.** Each point keeps at most B + 32 candidates, where B = 2(k + 1) + 64 rounded up to 16. When more than B are
+kept, `ed_tighten` drops those whose lower bound exceeds the (k + 1)-th smallest upper bound. With exact ties, or with
+float32 bounds that are wide because the norms are large, it dropped none. The next groups were then written past the
+buffer.
+
+**Fix.** When the bounds leave more than B − 32 candidates, `ed_tighten` ranks them by the double distance and keeps
+the first k + 1 by (distance, row). Every one it drops has k other points before it. At most B − 32 candidates remain,
+so the next group of 16 fits.
+
+**Checks.**
+
+- Both cases, and two mixes of them at k = 10 and 40, are exact against brute force at every thread count and cell
+  size. `test_loose_bounds` covers the two cases; the old build aborts on it.
+- The test suite passes with glibc's malloc checking (`MALLOC_CHECK_=3`).
+- On fat14k's and liver20k's manifolds the counts are the old build's, and so is the time.

@@ -46,6 +46,22 @@ def test_exact(seed, n_obs, n_sim, d, k, dup):
         assert np.array_equal(sim_neighbor_counts(X, n_obs, k, num_threads=threads, cell=cell), ref_counts)
 
 
+@pytest.mark.parametrize("case", ["dup", "far"])
+def test_loose_bounds(case):
+    """Candidates the float32 bounds cannot tell apart: half the points identical, or every point far from the origin.
+    The candidate buffer overflowed on both before the exact fallback in ed_tighten."""
+    rng = np.random.default_rng(0)
+    X = (rng.normal(0, 6, (8, 8))[rng.integers(0, 8, 2000)] + rng.normal(0, 1, (2000, 8))).astype(np.float32)
+    if case == "dup":
+        X[::2] = X[0]
+    else:
+        X += np.float32(3000)
+    ref_idx, ref_counts = reference(X, 1000, 10)
+    for threads, cell in [(1, 256), (4, 64)]:
+        counts, idx = sim_neighbor_counts(X, 1000, 10, num_threads=threads, cell=cell, return_indices=True)
+        assert np.array_equal(idx, ref_idx) and np.array_equal(counts, ref_counts), (threads, cell)
+
+
 def test_all_others():
     X = data(6, 40, 80, 5)
     counts = sim_neighbor_counts(X, 40, 119)
