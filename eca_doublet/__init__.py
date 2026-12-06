@@ -194,7 +194,7 @@ def scrublet(counts, n_prin_comps=30, seed=0, num_threads=None, times=None):
     record = {
         "doublet_scores_sim": score_sim,
         "parameters": {"expected_doublet_rate": EXPECTED_DOUBLET_RATE, "sim_doublet_ratio": SIM_DOUBLET_RATIO,
-                       "n_neighbors": k, "random_state": seed, "pca": "eca-pca", "neighbours": "eca-doublet"},
+                       "n_neighbors": k, "random_state": seed, "pca": "eca-pca", "neighbours": "eca-neighbors"},
     }
     n_cells = counts.shape[0]
     doublet_score = np.full(n_cells, np.nan)
