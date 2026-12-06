@@ -1,5 +1,5 @@
-"""Scrublet doublet detection for the ECA project: scanpy's Scrublet as eca-rsi runs it, with an exact neighbour
-count of our own."""
+"""Scrublet doublet detection for the ECA project: scanpy's Scrublet as eca-rsi runs it, with eca-neighbors' exact
+neighbour count."""
 
 import os
 import time
@@ -19,58 +19,17 @@ def _threads(num_threads):
     return int(num_threads)
 
 
-def sim_neighbor_counts(
-    manifold,
-    n_obs,
-    k,
-    num_threads=None,
-    cell=256,
-    return_indices=False,
-    return_stats=False,
-):
+def sim_neighbor_counts(manifold, n_obs, k, num_threads=None):
     """For each row of `manifold` (points x dimensions; rows n_obs and later are simulated doublets), the number of
-    simulated doublets among its k nearest other rows. Exact: nearest by the squared Euclidean distance computed in
-    double on the float32 values, ties to the lower row; the same for any `num_threads` (default: the CPUs of the
-    process's affinity mask) and any `cell` (target rows per k-means cell of the search).
+    simulated doublets among its k nearest other rows: eca_neighbors.knn_counts. Exact: nearest by the squared
+    Euclidean distance computed in double on the float32 values, ties to the lower row; the same for any
+    `num_threads` (default: the CPUs of the process's affinity mask). int32."""
+    import eca_neighbors
 
-    Returns int32 counts; with `return_indices` also the k nearest other rows of each row (int32, nearest first),
-    with `return_stats` a dict of search statistics."""
-    from . import _core
-
-    X = np.ascontiguousarray(manifold, dtype=np.float32)
-    if X.ndim != 2 or X.shape[0] < 2 or not 1 <= X.shape[1] <= 1024:
-        raise ValueError(
-            "manifold must be 2-D with at least 2 rows and 1 to 1024 columns"
-        )
-    n = X.shape[0]
+    n = len(manifold)
     if not 0 <= n_obs <= n:
         raise ValueError(f"n_obs must be within 0..{n}")
-    if not 1 <= k <= n - 1:
-        raise ValueError(f"k must be within 1..{n - 1}")
-    if n > 2**31 - 1 or n * int(k) > 2**62:
-        raise ValueError("too many rows")
-    if not np.isfinite(X).all() or np.abs(X).max() > 1e15:
-        raise ValueError("manifold values must be finite and below 1e15 in magnitude")
-    counts, idx, stats = _core.sim_counts(
-        X, int(n_obs), int(k), _threads(num_threads), int(cell), bool(return_indices)
-    )
-    out = (counts,)
-    if return_indices:
-        out += (idx,)
-    if return_stats:
-        names = (
-            "pairs",
-            "kept",
-            "selections",
-            "cells",
-            "needed",
-            "ns_setup",
-            "ns_bounds",
-            "ns_search",
-            "ns_final",
-        )
-        out += (dict(zip(names, stats.tolist(), strict=True)),)
-    return out[0] if len(out) == 1 else out
+    return eca_neighbors.knn_counts(manifold, k, np.arange(n) >= n_obs, num_threads=_threads(num_threads))
 
 
 def _hvg_mask(mean, disp):

@@ -1,18 +1,12 @@
 # distutils: language = c
-"""C parts of eca-doublet: the exact neighbour count (knn_count.h) and Scrublet's preprocessing (prep.h). Arguments
-are checked by the Python callers in __init__.py. Bounds checks are off, so &a[0] of an empty array is its data
-pointer, which the C code does not read."""
+"""C parts of eca-doublet: Scrublet's preprocessing (prep.h). Arguments are checked by the Python callers in
+__init__.py. Bounds checks are off, so &a[0] of an empty array is its data pointer, which the C code does not read."""
 import numpy as np
 
 cimport numpy as cnp
 
 cnp.import_array()
-from libc.stdint cimport int32_t, int64_t, uint8_t
-
-
-cdef extern from "knn_count.h" nogil:
-    int ed_sim_counts(const float *X, int n, int d, int n_obs, int k, int threads, int cell, int32_t *counts,
-                      int32_t *idx, int64_t *stats)
+from libc.stdint cimport int32_t, int64_t
 
 
 cdef extern from "prep.h" nogil:
@@ -39,22 +33,6 @@ cdef extern from "prep.h" nogil:
     void ep_shift(int32_t n_genes, const double *w, const double *axes, int npc, double *shift)
     int ep_project(int64_t n_rows, const int64_t *ip, const int32_t *ix, const double *x, const double *inv,
                    const double *axes, const double *shift, int32_t n_genes, int npc, float *out, int threads)
-
-
-def sim_counts(float[:, ::1] X, int n_obs, int k, int threads, int cell, bint indices):
-    """See eca_doublet.sim_neighbor_counts."""
-    cdef int n = X.shape[0], d = X.shape[1], ret
-    counts = np.zeros(n, dtype=np.int32)
-    idx = np.zeros((n if indices else 1, k if indices else 1), dtype=np.int32)
-    stats = np.zeros(9, dtype=np.int64)
-    cdef int32_t[::1] c = counts
-    cdef int32_t[:, ::1] ix = idx
-    cdef int64_t[::1] s = stats
-    with nogil:
-        ret = ed_sim_counts(&X[0, 0], n, d, n_obs, k, threads, cell, &c[0], &ix[0, 0] if indices else NULL, &s[0])
-    if ret:
-        raise MemoryError("eca_doublet: out of memory in the neighbour search")
-    return counts, (idx if indices else None), stats
 
 
 cdef int64_t[::1] _offsets(int64_t[::1] lens):

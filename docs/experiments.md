@@ -45,6 +45,9 @@ Wall times move with the load. CPU seconds are steadier.
 
 eca-doublet is built with gcc 14 and `-O3 -fopenmp -ffp-contract=off -fno-math-errno -march=x86-64-v3`.
 
+The PCA is eca-pca 0.0.2's (brisc's IRLBA) in every run. Every run before E11 counts the neighbours with eca-doublet's
+own kernel. eca-neighbors 0.0.2, which counts them now, gives the same counts (E11).
+
 ## Results on the four libraries
 
 The final run: machine B, 4 threads (`final-54880622.out`).
@@ -143,6 +146,9 @@ The final run: machine B, the second of two repetitions, wall seconds (CPU secon
   dimension, so the exact search computes 94% of all pairs (E2); brisc's search is approximate there and misses
   neighbours (recall 0.970).
 
+The neighbour times above are eca-doublet's own kernel's. eca-neighbors' `knn_counts`, which replaced it, takes 4% to
+11% less time on ln10k, fat14k and liver20k, and 0.01 to 0.03 s more on b3k (E11).
+
 Where eca-doublet's time goes, part by part (machine A, `prof_c.py`, third repetition, wall s):
 
 | part                                     | fat14k, 4 threads | fat14k, 1 thread | liver20k, 4 threads | liver20k, 1 thread |
@@ -220,6 +226,9 @@ and 6.2 to 7.1 for 512.
 
 Not every input prunes well. liver20k's manifold has a high intrinsic dimension: 94% of all pairs are computed, against
 25% for fat14k.
+
+Since E11 the count is eca-neighbors' `knn_counts`, ECA-RSI's port of this kernel into eca-neighbors 0.0.2. The
+"eca-neighbors, exact" row above is eca-neighbors' search before that port.
 
 ### E3. Preprocessing in C: kept
 
@@ -316,6 +325,34 @@ In the kernel the tiles compute 16 pairs at a time, and the check has to drop wh
 
 At best 10%, within the load's noise, and only on liver20k. The split was removed.
 
+### E11. The neighbour count moved to eca-neighbors: kept
+
+eca-neighbors 0.0.2 carries E2's kernel (`_knn.h`, ECA-RSI's port, with F1's fix) and a counts-only entry point,
+`knn_counts(X, k, marked)`: for each row, how many of its k nearest other rows are marked. `sim_neighbor_counts` is now
+a thin wrapper over it, with the simulated doublets marked, so that eca-neighbors' later improvements reach
+eca-doublet. `knn_count.h` and its Cython part are gone. The wrapper keeps eca-neighbors' default cell size, 512 rows
+(eca-doublet's was 256). The counts do not depend on it.
+
+Checks (machine A, eca-pca 0.0.2):
+
+- On the four libraries' manifolds the counts are the old kernel's (c2ecc80), bit for bit, at 4 threads and at 1
+  (`ab_neighbors.py`, `ab-neighbors.txt`).
+- The whole path gives the same HVGs, cells, simulated doublets, PCs and manifold as before (the hashes of machine A,
+  native, in "The PCA depends on the CPU"), and the same thresholds and calls (`xcpu_ed.py`, `xcpu-ed-ecan.txt`).
+- The test suite passes under glibc's malloc checking, with `tests/test_knn.py`'s brute-force tests now on the wrapper.
+
+Time (machine A, load 12; the lower of two repetitions):
+
+|                                          | b3k           | ln10k         | fat14k        | liver20k      |
+|------------------------------------------|---------------|---------------|---------------|---------------|
+| 4 threads, wall s (CPU s), old           | 0.061 (0.244) | 0.473 (1.880) | 0.569 (2.270) | 2.082 (8.270) |
+| 4 threads, wall s (CPU s), eca-neighbors | 0.070 (0.278) | 0.451 (1.798) | 0.529 (2.109) | 1.908 (7.609) |
+| 1 thread, s, old                         | 0.168         | 1.674         | 2.120         | 8.269         |
+| 1 thread, s, eca-neighbors               | 0.199         | 1.604         | 1.963         | 7.372         |
+
+On ln10k, fat14k and liver20k eca-neighbors takes 4% to 11% less time; on b3k 0.01 s more at 4 threads and 0.03 s
+more at 1.
+
 ## Fixes
 
 ### F1. The candidate buffer could overflow
@@ -344,3 +381,5 @@ so the next group of 16 fits.
   size. `test_loose_bounds` covers the two cases; the old build aborts on it.
 - The test suite passes with glibc's malloc checking (`MALLOC_CHECK_=3`).
 - On fat14k's and liver20k's manifolds the counts are the old build's, and so is the time.
+
+eca-neighbors' port carries this fix. `test_loose_bounds` now runs through it (E11).

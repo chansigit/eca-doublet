@@ -9,7 +9,8 @@ It runs the steps of `sc.pp.scrublet` the way eca-rsi's `cellgraph.scrublet` run
 - two simulated doublets per cell;
 - a PCA of the observed cells, by [eca-pca](https://github.com/chansigit/eca-pca), with every cell projected onto it.
 
-Everything except the PCA is computed in C, and the neighbour count is exact.
+The neighbour count is exact, by [eca-neighbors](https://github.com/chansigit/eca-neighbors). Everything else
+except the PCA is computed in C.
 
 ## What the results are
 
@@ -32,8 +33,8 @@ in the last bits, and the manifold, the scores and the threshold follow them, in
 alike. ln10k's threshold, for example, is 0.3636 on an AVX2 CPU and 0.3611 on an AVX-512 CPU. eca-doublet's own steps
 give the same result on both.
 
-**The neighbours are exact.** cellgraph uses brisc's approximate search. eca-doublet finds each point's k nearest
-other points:
+**The neighbours are exact.** cellgraph uses brisc's approximate search. eca-doublet counts with eca-neighbors'
+`knn_counts`, which finds each point's k nearest other points:
 
 - by the squared Euclidean distance, summed in double over the float32 manifold;
 - with ties going to the lower row.
@@ -60,7 +61,7 @@ The steps are also available on their own:
 
 - `manifold(counts, ...)`: the cells kept, the HVGs, the normalised matrices and the float32 manifold.
 - `sim_neighbor_counts(manifold, n_obs, k, ...)`: the exact count of simulated doublets among each point's `k`
-  nearest other points (optionally the neighbours themselves).
+  nearest other points, by eca-neighbors.
 - `scores(...)`: Scrublet's score from those counts.
 
 `num_threads` defaults to the CPUs of the process's affinity mask.
@@ -77,7 +78,7 @@ It needs:
 
 - an x86-64 CPU with AVX2 and FMA (x86-64-v3);
 - numpy, scipy, pandas, scikit-learn and scikit-image;
-- eca-pca, installed separately.
+- eca-pca and eca-neighbors 0.0.2 or later, installed separately from their GitHub releases.
 
 ## Tests
 
