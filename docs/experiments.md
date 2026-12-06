@@ -371,6 +371,10 @@ On a loaded machine 0.0.2's PCA could stall. On machine A at load 36, the cold b
 second call's 5.7 s, against 0.22 and 0.17 s with 0.1.0 (`cold-A-smoke.txt`, one run each). eca-pca's notes for 0.1.0
 say it no longer stalls on busy CPUs, since it no longer uses libgomp.
 
+eca-pca 0.1.1 changes nothing here. With eca-doublet's 0.1.0 release wheel on machine A, at 4 threads and at 1, it gave
+0.1.0's hashes on all four libraries, from the HVGs through the PCs to the manifold, and 0.1.0's thresholds and calls
+(`xcpu-ed-0.1.1-A.txt`).
+
 **With eca-pca 0.0.2 the PCA depended on the CPU.** The two machines gave different thresholds, in both paths
 (`final-54880622.out` on machine B):
 
