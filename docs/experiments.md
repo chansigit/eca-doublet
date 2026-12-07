@@ -373,7 +373,8 @@ say it no longer stalls on busy CPUs, since it no longer uses libgomp.
 
 eca-pca 0.1.1 changes nothing here. With eca-doublet's 0.1.0 release wheel on machine A, at 4 threads and at 1, it gave
 0.1.0's hashes on all four libraries, from the HVGs through the PCs to the manifold, and 0.1.0's thresholds and calls
-(`xcpu-ed-0.1.1-A.txt`).
+(`xcpu-ed-0.1.1-A.txt`). Nor does eca-pca 0.1.3: with eca-doublet 0.1.0's code built from source, the same check gave
+the same hashes, thresholds and calls (`xcpu-ed-0.1.3-A.txt`).
 
 **With eca-pca 0.0.2 the PCA depended on the CPU.** The two machines gave different thresholds, in both paths
 (`final-54880622.out` on machine B):
