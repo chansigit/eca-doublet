@@ -67,10 +67,10 @@ The steps are also available on their own:
 
 ## Install
 
-The release wheel is for CPython 3.12 on x86-64 Linux:
+From PyPI (a wheel for CPython 3.12 on x86-64 Linux, glibc 2.17 or later):
 
 ```
-pip install https://github.com/chansigit/eca-doublet/releases/download/v0.1.0/eca_doublet-0.1.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
+pip install eca-doublet
 ```
 
 From source (needs a C compiler with OpenMP):
@@ -83,8 +83,8 @@ It needs:
 
 - an x86-64 CPU with AVX2 and FMA (x86-64-v3);
 - numpy 2, scipy, pandas, scikit-learn and scikit-image;
-- eca-pca 0.1.0 or later and eca-neighbors 0.0.2 or later, installed separately from their GitHub releases. eca-pca
-  0.1.1 and 0.1.3 give 0.1.0's results bit for bit; the newest is recommended.
+- eca-pca 0.1.0 or later (from its GitHub releases) and eca-neighbors 0.0.2 or later (`pip install eca-neighbors`),
+  installed separately. eca-pca 0.1.1 and 0.1.3 give 0.1.0's results bit for bit; the newest is recommended.
 
 ## Tests
 
