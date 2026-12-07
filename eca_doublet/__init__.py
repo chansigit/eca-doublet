@@ -1,6 +1,7 @@
 """Scrublet doublet detection for the ECA project: scanpy's Scrublet as eca-rsi runs it, with eca-neighbors' exact
 neighbour count."""
 
+import importlib
 import os
 import time
 
@@ -11,6 +12,17 @@ __all__ = ["manifold", "scores", "scrublet", "sim_neighbor_counts"]
 
 EXPECTED_DOUBLET_RATE = 0.05
 SIM_DOUBLET_RATIO = 2.0
+
+
+def _load(name):
+    """importlib.import_module(name), then the affinity mask put back if loading changed it: under OMP_PROC_BIND,
+    OpenMP binds the thread that loads it to one CPU, which would leave the default num_threads at 1 and give an
+    OpenMP library loaded later a single place."""
+    mask = os.sched_getaffinity(0)
+    module = importlib.import_module(name, __package__)
+    if os.sched_getaffinity(0) != mask:
+        os.sched_setaffinity(0, mask)
+    return module
 
 
 def _threads(num_threads):
@@ -24,7 +36,7 @@ def sim_neighbor_counts(manifold, n_obs, k, num_threads=None):
     simulated doublets among its k nearest other rows: eca_neighbors.knn_counts. Exact: nearest by the squared
     Euclidean distance computed in double on the float32 values, ties to the lower row; the same for any
     `num_threads` (default: the CPUs of the process's affinity mask). int32."""
-    import eca_neighbors
+    eca_neighbors = _load("eca_neighbors")
 
     n = len(manifold)
     if not 0 <= n_obs <= n:
@@ -69,8 +81,7 @@ def _pairs(n_obs, n_sim, seed):
             draws = np.concatenate([draws, rng.randint(n_pop, size=n_sim - len(first) + 16)])
         pick = draws[np.sort(first)[:n_sim]]
     else:
-        from sklearn.utils.random import sample_without_replacement
-
+        sample_without_replacement = _load("sklearn.utils.random").sample_without_replacement
         pick = sample_without_replacement(n_pop, n_sim, random_state=np.random.RandomState(seed))
     return np.divmod(np.asarray(pick, dtype=np.int64), n_obs)
 
@@ -106,9 +117,8 @@ def manifold(counts, n_prin_comps=30, seed=0, num_threads=None, times=None):
 
     `times`: a list that gets (step, wall s, CPU s) per step. Results do not depend on `num_threads` (default: the
     CPUs of the process's affinity mask)."""
-    import eca_pca
-
-    from . import _core
+    eca_pca = _load("eca_pca")
+    _core = _load("._core")
 
     clock = _Clock(times)
     threads = _threads(num_threads)
