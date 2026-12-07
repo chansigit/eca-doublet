@@ -83,7 +83,8 @@ It needs:
 
 - an x86-64 CPU with AVX2 and FMA (x86-64-v3);
 - numpy 2, scipy, pandas, scikit-learn and scikit-image;
-- eca-pca 0.1.0 or later and eca-neighbors 0.0.2 or later, installed separately from their GitHub releases.
+- eca-pca 0.1.0 or later and eca-neighbors 0.0.2 or later, installed separately from their GitHub releases. eca-pca
+  0.1.1 and 0.1.3 give 0.1.0's results bit for bit; the newest is recommended.
 
 ## Tests
 
