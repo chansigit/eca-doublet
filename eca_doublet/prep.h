@@ -34,15 +34,15 @@ static inline float ep_val(const void *x, int kind, int64_t e) {
     }
 }
 
-/* scanpy's filter_genes(min_cells), then filter_cells(min_genes) on the genes left. Both count entries that are
- * positive as float32.
+/* scanpy's filter_genes(min_cells), then filter_cells(min_genes) on the genes left, of the rows sel[k], k < n_rows
+ * (sel NULL: rows 0 .. n_rows - 1). Both count entries that are positive as float32.
  * gid[g]: the gene's index among the kept genes, or -1. npos[g]: its positive entries.
- * len[r]: the number of the row's entries in kept genes if the row is kept, else -1.
+ * len[k]: the number of the k-th row's entries in kept genes if the row is kept, else -1.
  * Returns the number of genes kept; -1 when out of memory; -2 when a row's indices are not strictly increasing (not
  * canonical); -3 when an index is out of range. */
-static int64_t ep_filter_count(int64_t n_rows, int32_t n_cols, const int64_t *ip, const int32_t *ix, const void *x,
-                               int kind, int min_cells, int min_genes, int threads, int32_t *gid, int64_t *len,
-                               int64_t *npos) {
+static int64_t ep_filter_count_rows(int64_t n_rows, const int64_t *sel, int32_t n_cols, const int64_t *ip,
+                                    const int32_t *ix, const void *x, int kind, int min_cells, int min_genes,
+                                    int threads, int32_t *gid, int64_t *len, int64_t *npos) {
     int32_t *cnt = calloc((size_t)threads * (size_t)n_cols + 1, sizeof(int32_t));
     int bad = 0;
     if (!cnt) return -1;
@@ -50,7 +50,8 @@ static int64_t ep_filter_count(int64_t n_rows, int32_t n_cols, const int64_t *ip
     {
         int32_t *c = cnt + (size_t)omp_get_thread_num() * (size_t)n_cols;
 #pragma omp for schedule(static)
-        for (int64_t r = 0; r < n_rows; r++)
+        for (int64_t k = 0; k < n_rows; k++) {
+            const int64_t r = sel ? sel[k] : k;
             for (int64_t e = ip[r]; e < ip[r + 1]; e++) {
                 int32_t g = ix[e];
                 if (g < 0 || g >= n_cols) {
@@ -60,6 +61,7 @@ static int64_t ep_filter_count(int64_t n_rows, int32_t n_cols, const int64_t *ip
                 if (e > ip[r] && g <= ix[e - 1]) bad |= 1;
                 if (ep_val(x, kind, e) > 0) c[g]++;
             }
+        }
     }
     if (bad) {
         free(cnt);
@@ -74,16 +76,24 @@ static int64_t ep_filter_count(int64_t n_rows, int32_t n_cols, const int64_t *ip
     }
     free(cnt);
 #pragma omp parallel for num_threads(threads) schedule(static)
-    for (int64_t r = 0; r < n_rows; r++) {
+    for (int64_t k = 0; k < n_rows; k++) {
+        const int64_t r = sel ? sel[k] : k;
         int64_t n = 0, pos = 0;
         for (int64_t e = ip[r]; e < ip[r + 1]; e++)
             if (gid[ix[e]] >= 0) {
                 n++;
                 pos += ep_val(x, kind, e) > 0;
             }
-        len[r] = pos >= min_genes ? n : -1;
+        len[k] = pos >= min_genes ? n : -1;
     }
     return ng;
+}
+
+/* The same of every row (the Python binding's). */
+static inline int64_t ep_filter_count(int64_t n_rows, int32_t n_cols, const int64_t *ip, const int32_t *ix,
+                                      const void *x, int kind, int min_cells, int min_genes, int threads,
+                                      int32_t *gid, int64_t *len, int64_t *npos) {
+    return ep_filter_count_rows(n_rows, NULL, n_cols, ip, ix, x, kind, min_cells, min_genes, threads, gid, len, npos);
 }
 
 /* Copies the kept rows (rows[k], k < n_out), restricted to the kept genes and renumbered, into the float32 CSR

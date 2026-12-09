@@ -6,3 +6,5 @@ build/
 *.egg-info/
 __pycache__/
 .pytest_cache/
+!eca_doublet/capi.c
+!tests/capi_parts.c

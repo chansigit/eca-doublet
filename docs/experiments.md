@@ -417,6 +417,40 @@ eca-pca 0.0.2 (`final-54880622.out`):
 So eca-doublet's own steps gave the same result on both CPUs. The PCA did not, today or in eca-doublet: brisc's build
 alone moved ln10k's threshold, and numpy and OpenBLAS moved liver20k's further.
 
+### E13. A C interface without Python: kept
+
+For eca-olap, which calls engines through C (`extern "C"`, no Python in the process). `libeca_doublet.so`
+(`eca_doublet/capi.c`, `eca_doublet.h`; built by `tools/build-capi.sh`) runs `scrublet` in one call, `ed_scrublet`:
+
+- the steps prep.h already did, unchanged;
+- in C, what the package did with numpy, pandas, scikit-learn and scikit-image, each with their arithmetic in their
+  order: the median of the row sums; the seurat cutoffs (`pd.cut` into 20 bins, groupby mean with pandas' Kahan sum
+  and std with its Welford update); the doublet pairs (numpy's legacy MT19937 and masked bounded draws, high word first
+  past 32 bits; scikit-learn's three paths of `sample_without_replacement`); `(pcs**2).sum(axis=0)`; the score; and
+  `threshold_minimum` (numpy's 256-bin histogram, scipy's `uniform_filter1d`);
+- the PCA and the neighbour count are the caller's, passed in as two functions: eca-pca's `pcs(scale=True)` and
+  eca-neighbors' `knn_counts`. The library needs libc, libm and libgomp only.
+- `rows`: the cells to score, as row numbers of the caller's matrix, which is read in place (no copy of the subset).
+
+One port needed a second try. `uniform_filter1d` keeps a running sum and divides each output by 3; a running mean
+(`+= (in - out) / 3`) drifts. On a histogram with a run of zero bins it left -7.8 × 10⁻¹⁶ where scipy has 0, and the
+threshold moved by one bin. On 2,000 histograms with values from 10⁻³⁰ to 10²⁵, only the running sum gave scipy's
+values every time (adding then subtracting: 99 of 2,000; summing each window afresh: none).
+
+Checks (`tests/test_capi.py`, in the project's image, against the installed 0.1.0 with the same eca-pca 0.1.3 and
+eca-neighbors 0.0.2 called back through ctypes):
+
+- scores, calls, simulated scores, threshold and k bit for bit at 1 and 6 threads: synthetic libraries
+  (int32, float32, int64, fractional values, a subset by rows, 5 PCs and seed 42); shi-2024-cep, 7,973 cells, whole,
+  every third cell, and its first 150, 199, 200, 201 and 250 cells (all three paths of the pairs); every fourth cell
+  of wot, 79,246 cells (the pairs' 64-bit draws);
+- the ports alone: seurat cutoffs on 400 random cases (ties, one mean, NaN dispersions, zero std), the pairs for 12
+  cell counts up to 70,000 and three seeds, the threshold on 600 random cases (both found and not), the median on 300;
+- errors: too few cells, rows out of order, a row with unsorted indices.
+
+Time on wot's 79,246 cells, 6 threads (sh03-08n25, AMD EPYC 7543): 5.2 s, the same as the package (5.2 s, of which
+3.8 s the neighbour count), whether the subset is copied first or passed as row numbers.
+
 ## Fixes
 
 ### F1. The candidate buffer could overflow

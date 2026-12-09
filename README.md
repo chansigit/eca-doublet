@@ -65,6 +65,24 @@ The steps are also available on their own:
 
 `num_threads` defaults to the CPUs of the process's affinity mask.
 
+## C interface
+
+`libeca_doublet.so` runs `scrublet` without Python, for callers in other languages (eca-olap). Build it with
+`bash tools/build-capi.sh [dir]`, which also copies the header, `eca_doublet.h`. It needs libc, libm and libgomp.
+
+```c
+int ed_scrublet(n_rows, n_cols, indptr, indices, data, kind, rows, n_sel, n_prin_comps, seed, threads,
+                pca, pca_ctx, count, count_ctx, score, predicted, score_sim, &info, err, errlen);
+```
+
+- The input is the raw counts in CSR (int64 indptr, int32 indices, data float32, int32, float64 or int64), read in place.
+  `rows` picks the cells to score, as strictly increasing row numbers; NULL means every row.
+- The caller supplies the PCA and the neighbour count as functions (`ed_pca_fn`, `ed_count_fn`): eca-pca's
+  `pcs(scale=True)` and eca-neighbors' `knn_counts`.
+- With those, the results are `scrublet(counts[rows], ...)`'s bit for bit, for any thread count
+  (`tests/test_capi.py`, E13 in [docs/experiments.md](docs/experiments.md)).
+- `ed_version()` gives the version and the commit; `ed_abi()` gives `ED_ABI`.
+
 ## Install
 
 From PyPI (a wheel for CPython 3.12 on x86-64 Linux, glibc 2.17 or later):
