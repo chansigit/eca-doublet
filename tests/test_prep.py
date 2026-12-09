@@ -257,3 +257,18 @@ def test_scanpy():
     assert np.array_equal(s["kept"], kept) and np.array_equal(s["hvg"], hvg)
     assert same(s["obs"], sp.csr_matrix(a.X, dtype=np.float64))
     assert same(s["sim"], sp.csr_matrix(sim.X, dtype=np.float64))
+
+
+def test_threads_default_under_omp_proc_bind():
+    """OMP_PROC_BIND binds the thread that loads OpenMP to one CPU; the mask is put back, so the default num_threads
+    stays at the CPUs of the mask (numpy is imported first: one built on an OpenMP BLAS narrows the mask itself)."""
+    import os
+    import subprocess
+
+    code = (
+        "import os, numpy; a = os.sched_getaffinity(0); import eca_doublet as ed; ed._load('._core'); "
+        "print(os.sched_getaffinity(0) == a, ed._threads(None) == len(a))"
+    )
+    env = {**os.environ, "OMP_PROC_BIND": "close"}
+    out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True)
+    assert out.stdout.split() == ["True", "True"]
