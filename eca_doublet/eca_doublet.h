@@ -17,7 +17,7 @@ extern "C" {
 
 /* ED_ABI of the library; a caller built against another ABI must not call it. */
 int ed_abi(void);
-/* The library's version: the package version and the commit it was built from, e.g. "0.1.0+67811c4". */
+/* The library's version: the package's, e.g. "0.1.1" in the wheel; tools/build-capi.sh adds the commit, "0.1.1+e5a78c5". */
 const char *ed_version(void);
 
 /* eca_pca.pcs(X, k, scale=True): the centred PCA of the n x g CSR (indptr int64, indices int32, data double; canonical),

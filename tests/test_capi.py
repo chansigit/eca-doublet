@@ -3,6 +3,7 @@ eca_neighbors.knn_counts as its PCA and neighbour count, gives eca_doublet.scrub
 count; and its ports of numpy, pandas, scikit-learn and scikit-image give theirs.
 
 Needs the libraries tools/build-capi.sh builds (ED_CAPI_DIR, default build/capi) and eca_pca, eca_neighbors installed.
+ED_CAPI_INSTALLED=1: test the libeca_doublet.so installed with the package (the wheel's) instead of ED_CAPI_DIR's.
 ED_CAPI_DATA: a dataset directory of eca-olap (csr/indptr.npy, indices.npy, counts.npy) to run on as well.
 Runs under pytest, or as a script: python tests/test_capi.py"""
 
@@ -66,7 +67,12 @@ _libs = {}
 
 def lib(name):
     if name not in _libs:
-        _libs[name] = C.CDLL(os.path.join(LIBDIR, name))
+        path = os.path.join(LIBDIR, name)
+        if name == "libeca_doublet.so" and os.environ.get("ED_CAPI_INSTALLED"):
+            path = os.path.join(
+                os.path.dirname(ed.__file__), name
+            )  # the one in the installed wheel
+        _libs[name] = C.CDLL(path)
     return _libs[name]
 
 

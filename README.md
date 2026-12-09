@@ -67,8 +67,9 @@ The steps are also available on their own:
 
 ## C interface
 
-`libeca_doublet.so` runs `scrublet` without Python, for callers in other languages (eca-olap). Build it with
-`bash tools/build-capi.sh [dir]`, which also copies the header, `eca_doublet.h`. It needs libc, libm and libgomp.
+`libeca_doublet.so` runs `scrublet` without Python, for callers in other languages (eca-olap). The wheel installs it
+next to the package, with its header (`eca_doublet/libeca_doublet.so`, `eca_doublet/eca_doublet.h`); outside a wheel,
+`bash tools/build-capi.sh [dir]` builds both into a directory. It needs libc, libm and libgomp (the wheel's own).
 
 ```c
 int ed_scrublet(n_rows, n_cols, indptr, indices, data, kind, rows, n_sel, n_prin_comps, seed, threads,
@@ -81,7 +82,7 @@ int ed_scrublet(n_rows, n_cols, indptr, indices, data, kind, rows, n_sel, n_prin
   `pcs(scale=True)` and eca-neighbors' `knn_counts`.
 - With those, the results are `scrublet(counts[rows], ...)`'s bit for bit, for any thread count
   (`tests/test_capi.py`, E13 in [docs/experiments.md](docs/experiments.md)).
-- `ed_version()` gives the version and the commit; `ed_abi()` gives `ED_ABI`.
+- `ed_version()` gives the version (`build-capi.sh`'s adds the commit); `ed_abi()` gives `ED_ABI`.
 
 ## Install
 
@@ -94,7 +95,7 @@ pip install eca-doublet
 From source (needs a C compiler with OpenMP):
 
 ```
-pip install git+https://github.com/chansigit/eca-doublet@v0.1.0
+pip install git+https://github.com/chansigit/eca-doublet@v0.1.1
 ```
 
 It needs:
