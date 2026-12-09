@@ -110,12 +110,16 @@ def _pca(ctx, n, g, ip, ix, x, k, threads, out, err, errlen):
         return 1
 
 
+_seen = {}  # the manifold ed_scrublet hands to the neighbour count, for check()
+
+
 @COUNT_FN
 def _count(ctx, X, n, d, k, marked, threads, counts, err, errlen):
     import eca_neighbors
 
     try:
         M = np.ctypeslib.as_array(X, (n, d))
+        _seen["manifold"] = M.copy()
         m = np.ctypeslib.as_array(marked, (n,)).astype(bool)
         np.ctypeslib.as_array(counts, (n,))[:] = eca_neighbors.knn_counts(
             M, k, m, num_threads=threads
@@ -167,7 +171,7 @@ def scrublet_c(X, rows=None, n_prin_comps=30, seed=0, threads=4):
         err,
         C.c_int(512),
     )
-    return rc, score, pred.astype(bool), sim[: info.n_sim], info, err.value.decode()
+    return rc, score, pred, sim[: info.n_sim], info, err.value.decode()
 
 
 def check(X, rows=None, threads=(1, 6), n_prin_comps=30, seed=0):
@@ -177,14 +181,17 @@ def check(X, rows=None, threads=(1, 6), n_prin_comps=30, seed=0):
     ref = ed.scrublet(
         sub, n_prin_comps=n_prin_comps, seed=seed, num_threads=threads[-1]
     )
+    man = ed.manifold(sub, n_prin_comps=n_prin_comps, seed=seed, num_threads=threads[-1])["manifold"]
     t1 = time.perf_counter()
     for t in threads:
+        _seen.clear()
         rc, score, pred, sim, info, err = scrublet_c(X, rows, n_prin_comps, seed, t)
         assert rc in (0, 4), (rc, err)
+        assert np.array_equal(_seen["manifold"], man), "manifold"  # before the scores: they can hide a last-bit change
         assert np.array_equal(score, ref["doublet_score"], equal_nan=True), (
             "doublet_score"
         )
-        assert np.array_equal(pred, ref["predicted_doublet"]), "predicted_doublet"
+        assert np.array_equal(pred, ref["predicted_doublet"].astype(np.uint8)), "predicted_doublet"
         assert np.array_equal(sim, ref["uns"]["doublet_scores_sim"]), (
             "doublet_scores_sim"
         )
@@ -248,6 +255,16 @@ def test_hvg_mask():
             assert rc == -1
             continue
         assert rc == 0 and np.array_equal(out.astype(bool), want), case
+    # a gene in no bin: pandas labels it NaN and the package raises; C refuses it too, without touching memory
+    for mean in ([1.0, 1 + 4e-14, 1 + 2e-14, 1 + 1e-14], [1.0, np.nan, 2.0, 0.5]):
+        mean, disp, out = np.array(mean), np.array([0.1, 0.2, 0.3, 0.4]), np.empty(4, np.uint8)
+        try:
+            ed._hvg_mask(mean, disp)
+            raise AssertionError(f"the package took {mean}")
+        except IndexError:
+            pass
+        rc = f(C.c_int32(4), mean.ctypes.data_as(C.c_void_p), disp.ctypes.data_as(C.c_void_p), out.ctypes.data_as(C.c_void_p))
+        assert rc == -3, (mean, rc)
 
 
 def test_pairs():
@@ -301,15 +318,15 @@ def test_threshold():
 
 def test_median():
     f = lib("libed_parts.so").edt_median_pos
-    f.restype = C.c_float
+    med = C.c_float()
     rng = np.random.default_rng(3)
     for case in range(300):
         v = rng.lognormal(5, 2, int(rng.integers(1, 1000))).astype(np.float32)
         v[rng.random(len(v)) < 0.2] = 0
         if not (v > 0).any():
             continue
-        got = f(v.ctypes.data_as(C.c_void_p), C.c_int64(len(v)))
-        assert np.float32(got) == np.median(v[v > 0]), case
+        assert f(v.ctypes.data_as(C.c_void_p), C.c_int64(len(v)), C.byref(med)) == 0
+        assert np.float32(med.value) == np.median(v[v > 0]), case
 
 
 def test_synthetic():
@@ -324,6 +341,29 @@ def test_synthetic():
     X = counts(7, n_cells=900)
     check(X, rows=np.arange(0, 900, 2))
     check(X, n_prin_comps=5, seed=42)
+    check(X, n_prin_comps=1)  # one PC: numpy sums the column pairwise, not row by row
+
+
+def test_pairwise_sq():
+    f = lib("libed_parts.so").edt_pairwise_sq
+    f.restype = C.c_double
+    rng = np.random.default_rng(4)
+    for n in list(range(1, 300)) + [1000, 4097, 8192, 8193, 100000, 316984]:
+        p = rng.standard_normal(n).astype(np.float32).astype(np.float64)
+        want = (p.reshape(n, 1) ** 2).sum(axis=0)[0]
+        assert f(p.ctypes.data_as(C.c_void_p), C.c_int64(n)) == want, n
+
+
+def test_versions():
+    # the two libraries from one build (a stale one in ED_CAPI_DIR would test old code); the wheel's has no commit
+    v = []
+    for name in ("libeca_doublet.so", "libed_parts.so"):
+        f = lib(name).ed_version
+        f.restype = C.c_char_p
+        v.append(f().decode())
+        print(f"  {name}: {v[-1]} ({lib(name)._name})")
+    assert v[0].split("+")[0] == v[1].split("+")[0], v
+    assert v[0] == v[1] or "+" not in v[0], v
 
 
 def test_errors():

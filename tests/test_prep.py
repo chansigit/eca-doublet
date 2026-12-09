@@ -173,13 +173,15 @@ def test_not_canonical(pca):
         shape=X.shape,
     )
     order = np.random.default_rng(0).permutation(dup.nnz)
-    M = sp.csr_matrix(
-        (dup.data[order], (dup.row[order], dup.col[order])), shape=X.shape
-    )
-    M = sp.csr_matrix(
-        (M.data, M.indices, M.indptr), shape=M.shape
-    )  # duplicates kept, indices unsorted
-    M.has_canonical_format = False
+    r, c, d = dup.row[order], dup.col[order], dup.data[order]
+    by_row = np.argsort(r, kind="stable")  # rows in order, each row's entries in the permuted order
+    r, c, d = r[by_row], c[by_row], d[by_row]
+    indptr = np.r_[0, np.cumsum(np.bincount(r, minlength=X.shape[0]))]
+    # the arrays as they are (the (data, (row, col)) constructor would sum the duplicates and sort)
+    M = sp.csr_matrix((d, c, indptr), shape=X.shape)
+    same_row = np.diff(r) == 0
+    assert (same_row & (np.diff(c) < 0)).any(), "no unsorted row"
+    assert len(set(zip(r.tolist(), c.tolist()))) < len(r), "no duplicate"
     s, ref = ed.manifold(M), reference(M, pca)
     assert np.array_equal(s["hvg"], ref["hvg"]) and np.array_equal(
         s["manifold"], ref["manifold"]

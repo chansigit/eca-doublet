@@ -481,3 +481,33 @@ so the next group of 16 fits.
 - On fat14k's and liver20k's manifolds the counts are the old build's, and so is the time.
 
 eca-neighbors' port carries this fix. `test_loose_bounds` now runs through it (E11).
+
+### F2. The C interface: one PC, genes in no bin, tests that tested less than they said (0.1.2)
+
+A review of 0.1.1 (Claude and Codex gpt-6.2-astra, independently) found these. Python's `scrublet` is unchanged; only
+`libeca_doublet.so` and the tests change.
+
+**One PC.** Before the projection, each PC's sum of squares divides its axis. Python takes it with
+`(pcs**2).sum(axis=0)`. With two or more columns numpy adds row by row, as C did. With one column (`n_prin_comps=1`, or
+two HVGs, or two cells) numpy adds the contiguous column pairwise (0 plus the sum: blocks of 8 below 128 values, halves
+above), so the double could differ in its last bit. A replica of numpy's sum matched it at all 307 lengths tried, up
+to 316,984. C now does that sum for one column (`ed_pairwise_sq`). The old build's manifold never differed in 15 runs
+(12 synthetic libraries, three cep subsets, `n_prin_comps=1`): the last bit of the double did not cross a float32
+rounding. `test_pairwise_sq` checks the sum against numpy's; `check()` now also compares the manifold handed to the
+neighbour count, bit for bit, before the scores (they could hide a last-bit change).
+
+**A gene in no bin.** pandas' `cut` gives a gene no bin when its mean is NaN, or when the means span so little that
+lowering the first edge by 0.1% of the range rounds back to the minimum (all within about 5 × 10⁻¹⁴ of 1). The package's
+indexing by the labels then raises an `IndexError`. C read and wrote the bins' arrays at index −1. It now returns
+`ED_VALUE`. `test_hvg_mask` covers both inputs. Real data does not come near either; eca-olap's counts are int32.
+
+**Out of memory in the median** now returns `ED_RUNTIME`; it used to continue with a NaN median.
+
+**Tests.**
+
+- `test_not_canonical` (`test_prep.py`) built its matrix with scipy's `(data, (row, col))` constructor, which sums the
+  duplicates and sorts the indices: the input was canonical. It now builds the arrays itself and asserts that a row is
+  unsorted and that an entry is duplicated. The package passes it.
+- `test_capi.py` compares `predicted` as the bytes C writes (0 or 1), not as booleans.
+- `test_versions` checks that `libeca_doublet.so` and `libed_parts.so` come from one build: a stale `build/capi` had
+  kept 0.1.0's libraries, which the tests loaded by default.

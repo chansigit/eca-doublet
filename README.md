@@ -95,7 +95,7 @@ pip install eca-doublet
 From source (needs a C compiler with OpenMP):
 
 ```
-pip install git+https://github.com/chansigit/eca-doublet@v0.1.1
+pip install git+https://github.com/chansigit/eca-doublet@v0.1.2
 ```
 
 It needs:

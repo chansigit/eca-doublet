@@ -50,11 +50,11 @@ static int ed_cmp_f32(const void *a, const void *b) {
 }
 
 /* np.median of the positive values of v (float32): the middle value, or the float32 mean of the two middle ones.
- * NaN when there are none. */
-static float ed_median_pos(const float *v, int64_t n) {
+ * NaN when there are none. Returns -1 when out of memory, else 0. */
+static int ed_median_pos(const float *v, int64_t n, float *med) {
     float *p = malloc((size_t)(n ? n : 1) * sizeof(float));
     int64_t m = 0;
-    if (!p) return NAN;
+    if (!p) return -1;
     for (int64_t i = 0; i < n; i++)
         if (v[i] > 0) p[m++] = v[i];
     float r = NAN;
@@ -63,7 +63,8 @@ static float ed_median_pos(const float *v, int64_t n) {
         r = m % 2 ? p[m / 2] : (p[m / 2 - 1] + p[m / 2]) / 2.0f;
     }
     free(p);
-    return r;
+    *med = r;
+    return 0;
 }
 
 /* ---- pandas: the seurat cutoffs of eca_doublet._hvg_mask ---- */
@@ -71,7 +72,9 @@ static float ed_median_pos(const float *v, int64_t n) {
 /* pd.cut(mean, 20, labels=False), the dispersions' mean (Kahan, as pandas' group_mean) and std (Welford, ddof 1, as
  * group_var) per bin, a bin without a std taking (0, its mean), then
  * (mean > 0.0125) & (mean < 3) & (nan_to_num((disp - bin mean) / bin std) > 0.5).
- * Returns 0; -1 when two bin edges coincide (pandas raises). */
+ * Returns 0; -1 when two bin edges coincide (pandas raises); -3 when a gene falls in no bin: a NaN mean, or a range so
+ * narrow that lowering the first edge rounds back to the minimum (pandas labels it NaN, and the package's indexing by
+ * the labels raises). */
 static int ed_hvg_mask(int32_t ng, const double *mean, const double *disp, uint8_t *hvg) {
     enum { NB = 20 };
     double mn = mean[0], mx = mean[0], edges[NB + 1];
@@ -101,6 +104,10 @@ static int ed_hvg_mask(int32_t ng, const double *mean, const double *disp, uint8
             else hi = m;
         }
         int b = bin[g] = lo - 1;
+        if (b < 0 || b >= NB) {
+            free(bin);
+            return -3;
+        }
         double v = disp[g];
         if (v != v) continue;
         nobs[b]++;
@@ -129,6 +136,29 @@ static int ed_hvg_mask(int32_t ng, const double *mean, const double *disp, uint8
     }
     free(bin);
     return 0;
+}
+
+/* numpy's pairwise sum of a[i]^2 (float64), as (pcs**2).sum(axis=0) adds one contiguous column: 0 plus the sum, in
+ * blocks of 8 below 128 values, halves above. With two or more columns the reduction goes row by row instead. */
+static double ed_pairwise_sq(const double *a, int64_t n) {
+    if (n < 8) {
+        double r = 0.;
+        for (int64_t i = 0; i < n; i++) r += a[i] * a[i];
+        return r;
+    }
+    if (n <= 128) {
+        double r[8];
+        int64_t i;
+        for (int j = 0; j < 8; j++) r[j] = a[j] * a[j];
+        for (i = 8; i < n - (n % 8); i += 8)
+            for (int j = 0; j < 8; j++) r[j] += a[i + j] * a[i + j];
+        double res = ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7]));
+        for (; i < n; i++) res += a[i] * a[i];
+        return res;
+    }
+    int64_t n2 = n / 2;
+    n2 -= n2 % 8;
+    return ed_pairwise_sq(a, n2) + ed_pairwise_sq(a + n2, n - n2);
 }
 
 /* ---- the doublet pairs: numpy's legacy RandomState (MT19937) ---- */
@@ -380,7 +410,8 @@ int ed_scrublet(int64_t n_rows, int32_t n_cols, const int64_t *ip0, const int32_
     }
 
     /* normalize_total to the median; the HVG statistics of its log1p; seurat's cutoffs */
-    float med = ed_median_pos(sums, n_obs);
+    float med;
+    if (ed_median_pos(sums, n_obs, &med)) goto oom;
     if (!(scale = malloc((size_t)n_obs * sizeof(float)))) goto oom;
     for (int64_t r = 0; r < n_obs; r++) {
         scale[r] = sums[r] / med;
@@ -404,8 +435,9 @@ int ed_scrublet(int64_t n_rows, int32_t n_cols, const int64_t *ip0, const int32_
     ep_disp(g_kept, s, ss, n_obs, lmean, ldisp);
     int hm = g_kept ? ed_hvg_mask(g_kept, lmean, ldisp, hvg) : 0;
     if (hm == -2) goto oom;
-    if (hm == -1) {
-        rc = ed_fail(err, errlen, ED_VALUE, "the HVG bins' edges are not unique (pandas' cut refuses them)");
+    if (hm == -1 || hm == -3) {
+        rc = ed_fail(err, errlen, ED_VALUE, hm == -1 ? "the HVG bins' edges are not unique (pandas' cut refuses them)"
+                                                     : "a gene's mean falls in none of the HVG bins (pandas' cut gives it none)");
         goto done;
     }
     int64_t n_hvg = 0;
@@ -493,8 +525,11 @@ int ed_scrublet(int64_t n_rows, int32_t n_cols, const int64_t *ip0, const int32_
     sc = calloc((size_t)npc, sizeof(double));
     if (!pc64 || !axes || !shift || !sc) goto oom;
     for (int64_t i = 0; i < n_obs * npc; i++) pc64[i] = pcs[i];
-    for (int64_t r = 0; r < n_obs; r++)
-        for (int64_t c = 0; c < npc; c++) sc[c] += pc64[r * npc + c] * pc64[r * npc + c];
+    if (npc == 1)
+        sc[0] = 0. + ed_pairwise_sq(pc64, n_obs);
+    else
+        for (int64_t r = 0; r < n_obs; r++)
+            for (int64_t c = 0; c < npc; c++) sc[c] += pc64[r * npc + c] * pc64[r * npc + c];
     if (!(cwh = malloc(((size_t)n_hvg + 1) * sizeof(int64_t)))) goto oom;
     cwh[0] = 0;
     for (int32_t g = 0, o = 0; g < g_kept; g++) /* the HVGs' weights for splitting them between threads */
